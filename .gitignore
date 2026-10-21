@@ -1,0 +1,20 @@
+# Qualcomm SDK — license-restricted, huge: never commit
+qairt/
+*.zip
+
+# Build artifacts (keep scripts, not binaries)
+*.dlc
+*.raw
+*_htp.bin*
+ctx/
+output/
+
+# Model weights / exports (use Git LFS or Releases later)
+*.onnx
+*.pth
+*.pt
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
