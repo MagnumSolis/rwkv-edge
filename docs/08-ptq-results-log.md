@@ -101,19 +101,65 @@ kept in float; only the 12 clean bulk GEMMs quantized to INT8.
   and only *isolated* bulk GEMMs in INT8, or INT16 activations (the
   documented fallback in the session-log decisions).
 
-## 8.5 Diagnostic: nothing quantized (mode=float)
+## 8.5 Diagnostic: nothing quantized (mode=float) — THE DECISIVE RESULT
 
-`--mode float` excludes all 84 MatMuls: nothing is quantized, the graph
-should be numerically identical to FP32. If cosine ≈ 1.0, the quantization
-machinery is proven sound and the *entire* observed collapse is
-INT8-rounding in the recurrent dataflow — the cleanest possible statement of
-the bottleneck for the report.
+```
+[float] excluding all 84 MatMuls from INT8
+[verify] float: mean cosine = 0.338567 (min 0.250434)
+```
+
+**Expected** cosine ≈ 1.0 (nothing quantized). **Measured: 0.34.** A single
+number that explains all three runs:
+
+Inspecting the `float` model's graph showed **17,685 QuantizeLinear /
+17,981 DequantizeLinear nodes inserted throughout the graph** — onnxruntime's
+QDQ quantizer wraps *activation tensors of ordinary elementwise ops too*,
+not just the candidate GEMMs. `nodes_to_exclude` protects a node's *weights*
+from INT8, but its activations still get quantize→dequantize round-trips if
+any neighboring tensor is in a quantized op's dataflow. Per-tensor probing
+(110 MatMul/LayerNorm outputs, FP32 vs `float` model, identical input)
+confirmed divergence **everywhere**, with relative errors >100% starting at
+the earliest layers — the rounding injected at each QDQ pair compounds through
+the WKV recurrence exactly as the theory predicts.
+
+**Therefore the three results are one story:**
+
+| Config | Weights quantized | Activations QDQ'd | Cosine |
+|---|---|---|---|
+| naive | all 84 MatMul | graph-wide | 0.26 |
+| mixed | 12 GEMMs | graph-wide | 0.32 |
+| float | none | graph-wide | 0.34 |
+
+The small differences between them are just *how many* weights got rounded;
+the dominant damage is the activation QDQ pairs feeding the recurrent state.
+
+## 8.6 Engineering consequence (the decision this forces)
+
+**onnxruntime static QDQ quantization is unusable for the WKV graph — not
+because INT8 is impossible, but because this tool offers no way to keep a
+subgraph's activations in float.** The correct routes, in preference order:
+
+1. **Quantize with Qualcomm's own toolchain** (the planned path anyway):
+   `snpe-onnx-to-dlc` + the SNPE/QNN quantizer, where `--quantize_overrides`
+   gives per-node dtype control (INT8 GEMMs, FP16 WKV subgraph). The DLC
+   converter sees the *original* FP32 ONNX — our export — not an
+   ORT-quantized graph. The ORT PTQ experiments cost nothing: they are the
+   published collapse evidence.
+2. **INT16 activations** for the recurrent dataflow if FP16 dtype routing
+   causes converter friction (already the documented fallback).
+3. ORT dynamic/weight-only quantization is *not* pursued (no static-INT8
+   speedup on HTP; the whole point is the NPU integer path).
+
+This is exactly why the session log plans quantization in the QNN phase:
+the collapse measurements above become the *motivation section* of the
+benchmark report; the fix is implemented with per-node overrides at the DLC
+stage on the laptop.
 
 # end-to-end soundness diagnostic (nothing quantized)
 python 1_mlee_quantization/mixed_precision_ptq.py --onnx vrwkv_tiny.onnx --mode float
 ```
 
-## 8.6 How to reproduce every number
+## 8.7 How to reproduce every number
 
 ```
 # export + export gate
