@@ -64,26 +64,38 @@ class FrameReader(CalibrationDataReader):
         self.i = 0
 
 
-def wkv_sensitive_matmuls(model):
-    """MatMul nodes whose non-weight input descends from the WKV elementwise
-    chain (Exp/Where/Max/ScatterND) -> keep these in float (mixed precision)."""
+def wkv_sensitive_matmuls(model, depth_threshold=10):
+    """MatMuls whose activation input sits deep inside the WKV elementwise
+    chain (Exp/Mul/Where/Max/Add/ScatterND...) -> quantizing their inputs
+    would round-trip the recurrent state through INT8; keep them in float
+    (mixed precision). Bulk GEMMs (patch conv, FFN projections) sit at depth
+    <=1 (fed by LayerNormalization/Add right after a MatMul) and stay INT8.
+    Backward slice: walk producers while ops are elementwise; stop at
+    MatMul/Conv/LayerNormalization/Sigmoid/Relu (computed in float anyway).
+    """
     producers = {}
     for n in model.graph.node:
         for o in n.output:
-            producers[o] = (n.op_type, n.name)
-    wkv_ops = {"Exp", "Where", "Max", "ScatterND", "Scatter", "GatherElements"}
+            if o:
+                producers[o] = (n.op_type, n.input)
+    inits = {i.name for i in model.graph.initializer}
+
+    def ew_depth(inp, d=0):
+        if d > 30 or inp in inits:
+            return d
+        info = producers.get(inp)
+        if not info:
+            return d
+        if info[0] in ("MatMul", "Conv", "LayerNormalization", "Sigmoid", "Relu"):
+            return d
+        return max((ew_depth(i, d + 1) for i in info[1]), default=d)
+
     excluded = []
     for n in model.graph.node:
         if n.op_type != "MatMul":
             continue
-        src = None
-        for inp in n.input:
-            t = model.graph.output.name if False else inp
-            info = producers.get(inp)
-            if info and info[0] in wkv_ops:
-                src = info[0]
-                break
-        if src:
+        act = next((i for i in n.input if i not in inits), None)
+        if act is not None and ew_depth(act) >= depth_threshold:
             excluded.append(n.name)
     return excluded
 
@@ -91,7 +103,9 @@ def wkv_sensitive_matmuls(model):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--onnx", required=True)
-    ap.add_argument("--mode", choices=["naive", "mixed"], default="naive")
+    ap.add_argument("--mode", choices=["naive", "mixed", "float"], default="naive",
+                    help="naive=full INT8; mixed=exclude WKV-adjacent MatMuls; "
+                         "float=exclude all MatMuls (diagnostic: nothing quantized)")
     ap.add_argument("--num", type=int, default=150)
     ap.add_argument("--calib_dir", default=None)
     ap.add_argument("--out", default=None)
@@ -114,9 +128,14 @@ def main():
     reader = reader_cls(args.num, args.calib_dir, args.seed)
 
     nodes_to_exclude = []
-    if args.mode == "mixed":
+    if args.mode == "float":
+        nodes_to_exclude = [n.name for n in model.graph.node if n.op_type == "MatMul"]
+        print(f"[float] diagnostic: excluding all {len(nodes_to_exclude)} MatMuls "
+              "from INT8 (graph should be numerically identical to FP32)")
+    elif args.mode == "mixed":
         nodes_to_exclude = wkv_sensitive_matmuls(model)
-        print(f"[mixed] excluding {len(nodes_to_exclude)} WKV-feeding MatMuls from INT8")
+        print(f"[mixed] excluding {len(nodes_to_exclude)} WKV-adjacent MatMuls "
+              f"from INT8 (kept in float)")
 
     quantize_static(
         model_input=args.onnx,

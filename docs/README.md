@@ -13,6 +13,7 @@ be understood and rebuilt from scratch. Read in order.
 | 5 | [Quantization & PTQ](05-quantization-ptq.md) | INT8 math, symmetric/asymmetric scales, calibration, why recurrent states collapse, SQNR, the mixed-precision strategy |
 | 6 | [QNN / Hexagon Deployment](06-qnn-hexagon-deployment.md) | The Qualcomm toolchain (ONNX→DLC→HTP context binary), the SM8845/Hexagon v81 target, the golden pipeline, the pitfall catalog |
 | 7 | [Benchmarking & Reporting](07-benchmarking.md) | The 16–25 ms latency budget, raw-tensor ADB methodology, metrics for Prof. Vyas |
+| 8 | [PTQ Results Log](08-ptq-results-log.md) | Every measured number: export gate, the INT8 collapse (cosine 0.26), graph forensics, mixed-precision outcome |
 
 ## Status log (most recent first)
 
