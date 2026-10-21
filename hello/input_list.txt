@@ -1,2 +1,0 @@
-# A
-input_raw.bin
