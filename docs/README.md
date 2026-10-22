@@ -21,6 +21,18 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Track 1/2 endpoints reached (Oct 23, doc 10 §Track-1/Track-2 endpoints):**
+  GatherElements→Gather rewrite (two families: one-hot MatMul / Slice+Where)
+  bit-exact + all readers, but the FP32 compile now fails on q::Select.exe
+  (float-mode HTP supports no Where) — review-gated Where→arithmetic rewrite
+  now APPROVED as Track 1b (secondary). Track 2: graph-prepare hypothesis
+  DISPROVEN — matq18 (1 INT8 MatMul) crashes the cDSP with/without prepare
+  on an md5-verified 2.51 stack. **Decision: Track 2c = test SNPE's
+  on-device HTP runtime** (same DLCs, different runtime) — matq18 first,
+  then the real quantized DLC if it runs. matq18 pair = minimal Qualcomm
+  repro either way. FP32 comparison row also reachable via SNPE-HTP,
+  independent of the Where blocker.
+
 - **TWO-TRACK RUN (Oct 22 night, doc 10 §Two-track run): both tracks
   STOPPED at decision-tree endpoints.** Track 1: GatherElements→rewrite
   (formulation 2: family A Slice+Where, family B one-hot MatMul

@@ -1143,3 +1143,74 @@ notes checked → STOP. Candidate directions (NOT executed):
 | v2 FP32 DLC (readable by all readers; HTP-compile blocked by Where) | 52,472,000 B |
 | matq18_int8.dlc / _prepared.dlc | 9,600 / 67,772 B |
 | matq18 INT8 HTP binaries (both variants) | 49,152 B each |
+
+---
+
+# Fourth review decision (Oct 23, repo review): test the SNPE on-device HTP runtime; Where rewrite conditionally approved
+
+## Analysis
+
+Track 2 disproved the graph-prepare hypothesis AND narrowed the quantized
+failure to its floor: one INT8 MatMul crashes the cDSP on an md5-verified
+QAIRT 2.51 deploy stack. With graph content, graph size, op class, offline
+cache, and requant cleanliness all excluded, the remaining suspects are
+the RUNTIME PATH itself:
+
+1. **The QNN context-binary route may be broken for quantized HTP v81
+   graphs in 2.51** (skel bug or skel-vs-cDSP-firmware mismatch — the
+   FP32 path works on the same skel, so it is specifically the quantized
+   execution path).
+2. The DLC→context conversion may be the wrong route for quantized
+   models in this SDK.
+
+There is a decisive, cheap differential: **SNPE's on-device runtime**
+(`snpe-net-run` aarch64-android + SNPE's HTP backend libs) consumes the
+same quantized DLCs through a DIFFERENT runtime stack. If SNPE-HTP runs
+matq18-INT8 where QNN's qnn-net-run crashes it, the fault is in the QNN
+context route and the SNPE route is our deliverable path. If SNPE-HTP also
+crashes, the fault is in the shared skel/firmware layer, and we package
+the matq18 pair as a minimal Qualcomm support repro.
+
+## Approved next steps (ordered)
+
+### Track 2c — SNPE on-device HTP route (PRIMARY, cheap, decisive)
+
+1. Locate SNPE aarch64-android artifacts in the SDK:
+   `$QAIRT_SDK_ROOT/bin/aarch64-android/snpe-net-run` and
+   `$QAIRT_SDK_ROOT/lib/aarch64-android/` (SNPE HTP backend:
+   libSnpeHtp.so (or libsnpe-htp*.so), plus htp/v81 stub+skel
+   subdirectories). Check `ls` first and record what exists.
+2. Push them to /data/local/tmp/qnn (separate subdir, e.g. snpe/).
+3. Run **matq18-INT8** first (the minimal repro DLC): if SNPE-HTP
+   executes it, immediately run the REAL mixed+clip quantized DLC
+   (~/qnn/static/, 50 seed-7 frames, SNPE's raw input_list format —
+   absolute paths, no header, as used on host). Record latency + outputs.
+4. Also run the FP32 real-model DLC via SNPE-HTP as a bonus comparison
+   row (independent of the Where/FP32-compile blocker!).
+
+### Track 1b — Where→arithmetic rewrite (SECONDARY, approved but only after 2c)
+
+Every Where has a STATIC bool cond, so `Where(c,x,y) = mask*x + (1-mask)*y`
+with a constant float mask is bit-exact for x,y finite (caveat: check the
+sentinel tensors — –1e38 * 0.0 arithmetic is fine; but verify no NaN/Inf
+inputs to masked branches on the 10-input gate). This unblocks the FP32
+compile → FP32 device latency row. **Approved**, but run it ONLY if Track
+2c resolves the quantized path first (the deliverable outranks the
+comparison row) or if 2c fails and budget remains.
+
+### Package the repro (free, regardless)
+
+matq18 (1 INT8 MatMul) unprepared + prepared DLCs, the exact compile/
+push/run commands, and the verbatim skel crash: a ready-to-post minimal
+repro for Qualcomm's AI Engine support forum. Do not post without team
+review; just assemble the files list in doc 10.
+
+## Gates unchanged
+
+v81/sm8845 (or SNPE's equivalent arch report) in every compile; quantized
+deliverable latency 16–25 ms/frame; device cosine ≥ 0.98 vs host FP32.
+
+## Cost rules unchanged
+
+20-minute block → STOP with verbatim error. Track 2c step 3 is the
+highest-value cell of the entire remaining plan — protect budget for it.
