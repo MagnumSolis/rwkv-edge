@@ -20,6 +20,16 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Laptop phase BLOCKED at Q2 — QNN deserializer bug (2026-10-22):** the
+  FP32 DLC (both the original and a fresh re-convert) is rejected by every
+  SDK reader (`qairt-quantizer`, `snpe-net-run` error 331,
+  `qnn-context-binary-generator` "Failed to retrieve IR graph"). Root
+  cause proven by bisect: 48 zero-extent tensors (the Q-shift's empty
+  rolls) feeding 24 no-op ScatterNDs make the SDK's serializer emit a DLC
+  its own readers can't repopulate. Validated remediation ready (rewrite
+  the 24 no-op ScatterNDs to Identity — ORT-verified bit-exact, max abs
+  diff 0.0; resulting DLC deserializes OK) but held for review per doc 11's
+  ScatterND STOP clause. Full details: doc 10 step 4.
 - **PTQ experiments COMPLETE (sandbox):** naive INT8 cosine **0.26**; mixed
   (72 WKV-adjacent MatMuls excluded) **0.32**; nothing-quantized diagnostic
   **0.34** — proving onnxruntime's QDQ quantizer round-trips activations
@@ -37,6 +47,7 @@ be understood and rebuilt from scratch. Read in order.
   QAIRT 2.51 toolchain discoveries: `snpe-dlc-info` crashes, the
   `snpe-dlc-quantize` wrapper is broken, `snpe-dlc-quant` has no overrides
   flag — use `qairt-quantizer` (details in doc 10).
-- **Next:** execute docs/11-execution-brief.md phases Q1–Q7 (calibration →
-  naive INT8 collapse point → mixed-precision cosine ≥ 0.98 gate → v81/sm8845
-  HTP compile → device benchmark 16–25 ms/frame).
+- **Next:** approve (or reject) the no-op-ScatterND elimination (doc 10
+  step 4), then resume doc-11 phases Q2–Q7 (naive INT8 collapse point →
+  mixed-precision cosine ≥ 0.98 gate → v81/sm8845 HTP compile → device
+  benchmark 16–25 ms/frame).

@@ -98,10 +98,132 @@ fails on it, capture the exact error before touching anything.
    quantized-DLC vs 28 MB FP32 DLC AND vs the ~110–136 MB ONNX artifact,
    both reported.
 
+## Step 3 — Phase Q1: calibration + benchmark frames (2026-10-22)
+
+```bash
+python <repo>/2_qnn_hardware_deployment/generate_raw_tensors.py \
+    --onnx vrwkv_tiny_sim.onnx --num 150 --out_dir calib
+python <repo>/2_qnn_hardware_deployment/generate_raw_tensors.py \
+    --onnx vrwkv_tiny_sim.onnx --num 50 --out_dir deploy
+find ~/qnn/calib -name "*.bin" | sort > ~/qnn/calib_list.txt
+```
+
+Result: 150 `calib/input_*.bin` + 50 `deploy/input_*.bin`, each exactly
+**602112 bytes** (1×3×224×224 float32), size-verified by the script;
+`calib_list.txt` = 150 absolute paths (quantizer flavor, no header).
+
+Caveat noted: the script's default `--seed 42` was used for BOTH sets, so
+the 50 benchmark frames are identical to the first 50 calibration frames.
+Benign for synthetic-gaussian validation, but for the real run calib and
+benchmark frames should use different seeds (or real video frames).
+
+Host gotcha: the laptop shell inherits a VSCode-extension
+`LD_LIBRARY_PATH` that breaks the system `adb` (`GLIBCXX_3.4.2x not found`).
+Workaround: `LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu adb ...`.
+Also `snpe-net-run` needs
+`LD_LIBRARY_PATH=$SNPE_ROOT/lib/x86_64-linux-clang:$SNPE_ROOT/lib/x86_64-linux-clang/dsp/lib`.
+
+## Step 4 — Phase Q2 BLOCKED: the FP32 DLC cannot be deserialized by ANY SDK reader (2026-10-22)
+
+`qairt-quantizer` (doc 11 Q2 command) fails:
+
+```
+ERROR - Encountered Error: Failed to deserialize the network from 'vrwkv_tiny_fp32.dlc'.
+  File ".../qti/aisw/converters/common/dlc_quantizer.py", line 473, in __init__
+    raise Exception("Failed to deserialize the network from '{}'.".format(input_dlc))
+```
+
+`snpe-net-run` fails the same way:
+
+```
+error_code=331; error_message=Graph population failed during DeSerialization.
+Reader failed to retrieve graph data; error_component=Dnn DeSerialization; line_no=437
+```
+
+`qnn-context-binary-generator` (Q5 tool) also fails, and its trailing
+"Cache binary for SM8845 copied to ..." line is misleading — the output dir
+stays EMPTY:
+
+```
+[ ERROR ] Failed to retrieve IR graph: [vrwkv_tiny_fp32_v2]
+[ INFO ] Found 1 IR graphs in DLC (raw ptrs)
+[ ERROR ] QnnSystemDlc_getIrGraphs failed with code 0
+[ ERROR ] ComposeGraphs Failed with error = 1
+Graph Compose failure
+```
+
+Fresh re-conversion (`vrwkv_tiny_fp32_v2.dlc`, 28,400,080 bytes,
+`INFO_CONVERSION_SUCCESS`, identical 143,768,844 MACs / 5,898,432 params)
+fails identically — the converter emits a DLC its own readers reject.
+Doc 10's earlier note "all other tools read the DLC fine" was WRONG:
+`snpe-dlc-info`'s `AttributeError: 'NoneType' object has no attribute
+'get_ops'` is the same underlying reader failure.
+
+### Isolation tests (all on host, conda qnn, SDK 2.51)
+
+- `hello/hello.dlc` (hand-built MatMul): deserializes fine (fails later
+  only on wrong output-layer name, error 204) — toolchain and env sane.
+- Synthetic opset-18 ScatterND+MatMul model: converts AND quantizes fine
+  — ScatterND alone is NOT the cause.
+- Prefix bisect (backward slice `input` → `layer_norm_k`, 6/2089/4172/
+  10421/16670/22919/25002 nodes): stem (6 nodes) OK; everything from one
+  block up FAILED-None. Finer bisect inside block 0's Q-shift region
+  localized the failure to the Slice→Transpose→ScatterND chain at graph
+  nodes 37–39.
+- One bisect cut that ENDED on a zero-dim tensor even crashed the
+  converter with a native SIGFPE:
+  `snpe-onnx-to-dlc: line ... Floating point exception (core dumped)`
+  (in `op_adapter.py infer_shape`).
+
+### Root cause (proven)
+
+The onnxsim'd model contains **48 tensors with a zero-sized dimension**
+(24 `Slice` ops producing `[1,0,14,14]`, 24 `Transpose` producing
+`[0,1,14,14]`) feeding **24 `ScatterND` ops whose `updates` input is
+empty — the empty rolls of the Q-shift. Scattering zero updates is a
+mathematical no-op, but the SDK's IR serializer writes a record its own
+DLC readers cannot repopulate. 192 of the 216 ScatterNDs (non-empty
+updates) are unaffected.
+
+Proof by minimal repair (scratch copy, not the deliverable): replacing
+only the no-op ScatterNDs with `Identity` (data input passthrough) makes
+the DLC readable:
+
+- n040 subgraph (49 nodes): reader FAILED-None → after 1-node rewire: **OK**.
+- Full model copy `vrwkv_tiny_sim_clean.onnx` (24 rewires + onnxsim pass to
+  drop the dead empty-slice chains; model 44.0 MiB unchanged, MACs/FLOPs
+  unchanged): **ORT-verified bit-exact vs original — max abs diff 0.0,
+  mean cosine 1.0000001 over 5 frames.** Converts + reader OK (see
+  step 5).
+
+No converter flag avoids the bug (`snpe-onnx-to-dlc --help` has no
+optimizer/fusion disable; `--keep_disconnected_nodes` etc. don't apply).
+
+### Clean-graph full-model proof (scratch, 2026-10-22)
+
+`vrwkv_tiny_sim_clean.onnx` → `vrwkv_tiny_clean_fp32.dlc`:
+
+```
+reEvalMacsParams: Total MACs: 143768844
+reEvalMacsParams: Total Params Count: 5898432
+INFO_CONVERSION_SUCCESS
+CLEAN READER: OK          (IrDlcReader.get_ir_graph() non-None)
+```
+
+Note: clean DLC is 52,321,968 bytes vs 28,400,080 for the blocked one
+(same MACs/params — the rewire+onnxsim pass changed how weights pack;
+the quantized DLC size is the metric that matters, TBD in Q2).
+
+### Status
+
+STOPPED per doc 11 decision tree (ScatterND-branch: verbatim error, stop,
+review together — "do not modify the graph"). The validated remediation
+(no-op ScatterND → Identity, bit-exact) is ready but requires approval
+before Q2–Q7 are run on the cleaned graph.
+
 ## Next steps (see docs/11-execution-brief.md)
 
-- Confirm converter `--quantization_overrides` schema.
-- Generate calibration frames (100–200 raw float32, 1×3×224×224).
+- APPROVE or reject the no-op-ScatterND elimination (step 4), then:
 - Naive full-INT8 quantize FIRST (collapse data point on the QNN toolchain,
   comparable to ORT's 0.26).
 - Mixed-precision (INT8 GEMMs + FP16 WKV), cosine ≥ 0.98 gate.
