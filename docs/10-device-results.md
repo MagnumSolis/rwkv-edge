@@ -1534,3 +1534,200 @@ FIRST; any failure there redirects cheaply. Steps 4–6 are the main
 build. STOP with verbatim errors on any 20-minute block. Tier-3 custom
 op remains Semester-2 scope. No new graph surgery beyond the specified
 rewrites without review.
+
+---
+
+# Combined program run (Oct 23, per the seventh decision): Front A + Front C + Tier-1 cumsum — ALL GATES PASS, collapse defeated on silicon
+
+Working dirs: `~/qnn/cumsum_gate/` (synthetic), `~/qnn/real_calib/` + `~/qnn/real_bench/`
+(Front C), `~/qnn/cumsum_ptq/` (quantized DLCs), device `/data/local/tmp/qnn/cumsum/`.
+All device runs: SNPE `--use_dsp --perf_profile high_performance` (per the cost rule).
+Source changes: `1_mlee_quantization/bi_wkv_cumsum.py` (new), `export_onnx.py`
+(`--wkv cumsum`), `rewrite_static_qshift.py` (no-op-ScatterND handling + argv paths),
+`1_mlee_quantization/synthetic_cumsum_gate.py` (new),
+`2_qnn_hardware_deployment/build_real_frames.py` (new, Front C).
+
+## Step 1 / Front A — SNPE-HTP runtime flavor enumeration: NO 16-bit flavor, SDK-blocked
+
+- `snpe-net-run --help` (host AND device binary, identical): the ONLY DSP flavor is
+  `--use_dsp` = `dsp_fixed8_tf` ("Data & Math: 8bit fixed point Tensorflow style").
+  `--platform_options` accepts only `HtaDLBC:ON/OFF`, `unsignedPD:ON/OFF` — no
+  precision knobs. fp16 math exists only on Adreno (`--use_gpu_fp16` / `gpu_mode=float16`).
+- `snpe-dlc-quant --help`: `--act_bitwidth 16` exists but states "8w/16a is only
+  supported by the HTA currently" (HTA ≠ HTP; not on 8 Gen 5).
+  `docs/SNPE/general/quantized_models.html`: 16a "supported from SD865/765 onwards on
+  certain runtimes and currently not enable for all ops"; with float I/O "16-bit integer
+  inference" still applies internally ("less efficient quantization applied internally").
+  `--userbuffer_tfN 16` is an I/O buffer format, not a runtime flavor.
+- HTP backend opdef supplement: `QNN_DATATYPE_UFIXED_POINT_16` configs exist for 114/130
+  ops (the hardware CAN do 16-bit fixed) — but SNPE 2.51 exposes no runtime flavor that
+  selects it.
+- The mixed INT16+clip DLC has already been measured on the only available flavor
+  (Track 2c: 0.316 on 50 seed-7 frames). No new flavor exists to try → mixed-precision
+  via a 16-bit SNPE flavor is **SDK-blocked in 2.51**; accuracy rides on Front C (which
+  is what then worked).
+
+## Step 2 / Front C — real-frame calibration + held-out benchmark: DONE
+
+- **Source**: HF dataset `benjamin-paine/imagenet-1k-256x256`, split `validation`
+  (a 256x256 repack of the official ImageNet-1k val set; ungated; **license: ImageNet
+  Terms of Access, non-commercial research use** — same domain as the vrwkv_t_in1k
+  weights). Fetched via the HF datasets-server rows API (~30 KB/image, no bulk
+  download). Provenance per frame in `manifest.json` (row offset, label, md5).
+- **Sampling** (val is class-sorted, 50/class): calibration = 200 frames at stride 250
+  (181 distinct classes); held-out benchmark = 50 frames at offset 125 stride 1000
+  (48 classes; offsets disjoint from the calibration set — never multiples of 250).
+- **Preprocessing = exactly the mmcls test_pipeline of the pretrained config**
+  (`imagenet_bs64_swin_224.py`): Resize(short edge 256, bicubic) → CenterCrop(224) →
+  Normalize(RGB mean=[123.675, 116.28, 103.53], std=[58.395, 57.12, 57.375]) →
+  float32 CHW (1,3,224,224). (256x256 source makes the resize a no-op.)
+- Artifacts: `~/qnn/real_calib/` (200 x 602,112 B .bin + .npy + lists + manifest),
+  `~/qnn/real_bench/` (50, held out), NHWC copies `~/qnn/real_calib_nhwc/`,
+  `~/qnn/real_bench_nhwc/` (see the I/O-layout note below — required for the cumsum DLC).
+
+## Step 3 / Tier-1 gate — CumSum synthetic toolchain check: PASS
+
+`cs18` (X[1,196,64] → CumSum(axis=1) → MatMul → Y[1,196,8], opset 17/ir 8):
+- Converts to the native DLC op `CumulativeSum` (runtimes A D G C = DSP OK);
+  `snpe-dlc-info` + `qairt-dlc-info` both deserialize it.
+- **Converter finding**: the converter TRANSPOSES CumSum graphs — the DLC input is
+  [1,64,196] (= ONNX input transpose(0,2,1)), CumulativeSum axis=2, and the output
+  Y.raw is [1,8,196] = golden.transpose(0,2,1). Feeding ONNX-layout input produces
+  silent garbage (cos 0.15). Always check DLC input dims before device runs.
+- Device (OnePlus 15R, SNPE --use_dsp): FP32 DLC cosine **0.999993** vs ORT golden;
+  naive INT8 DLC cosine **0.991262**. GATE PASS.
+
+## Step 4 / Tier-1 — chunked-cumsum Bi-WKV rewrite: PASS at every level
+
+### The exact math (extracted empirically, then verified)
+
+Impulse-response extraction on `bi_wkv_forward` (v = e_g probes, linearity in v,
+plus v=ones → y == 1 identically) proves the kernel computes:
+
+    y_p = [ S(p) + e^{u+k_p} v_p ] / [ S_den(p) + e^{u+k_p} + 1e-6 ]
+    S(p) = sum_{g!=p} e^{k_g - w*(|p-g|-1)} * v_g
+
+a bidirectional decayed attention with **gap decay (|p-g| - 1)** — adjacent tokens carry
+no decay. (The sixth decision's one-directional sketch was directionally right but the
+"-1" and the bidirectional split only fell out of the extraction. Trust but verify.)
+
+### Implementation (`bi_wkv_cumsum.py`, v8)
+
+Scale trick, split at chunk boundaries (CH=16, 12 full + 1 partial chunk of 4):
+
+    R_p = e^{-w(p-1)} * sum_{g<p} e^{k_g + w g} v_g     (reverse prefix)
+    F_p = e^{+w(p+1)} * sum_{g>p} e^{k_g - w g} v_g     (forward suffix)
+
+- per-chunk max renormalization m_c = max_j(k ± w j): within-chunk operands in (0,1],
+  chunk sums <= 16*|v|max;
+- cross-chunk state as a weighted cumsum over per-chunk totals renormalized by the
+  per-channel anchor O_all = max_c(m_c ± 16 w c) (measured spread 4.02 on real frames);
+- per-position anchors O_R/O_F and the final normalizer no = max(O_R, O_F, u+k_p)
+  (the CUDA kernel's max-stabilization, chunk-granularity analog);
+- **numerator and denominator FUSED along the channel axis** (vcat = [v | 1], 2C wide):
+  every op applies identically to both, halving the op count (48 CumSums total).
+- fp16-safety audited by construction (every materialized tensor <= ~6e3 << 65504).
+
+### The HTP fp16 discovery (root cause of two failed device attempts)
+
+The SNPE DSP runtime executes float32 DLCs with **fp16 math** (QNN HTP docs: "float32
+math is not supported by QNN HTP"), and **the device's fp16 exp(-inf) returns e^-1 =
+0.3679 instead of 0** — verified by `snpe-net-run --debug` per-layer dumps compared
+name-by-name against ORT intermediates. The v6 rewrite padded k with the model's -1e38
+sentinel; -1e38 → -inf in fp16; exp(-inf) = 0.368 silently poisoned every DENOMINATOR
+sum (v_pad = 0 keeps numerators clean) → a systematic, reverse-side-distance-dependent
+output shrink (device cos 0.9964/0.974 worst-case; host-CPU DLC exact; correctly-rounded
+fp16 simulation exact — only the real device showed it). The old unrolled graph never
+exp's its sentinels — which is why it was immune.
+
+**Fix**: pad with a finite sentinel `PAD_VALUE = -30` (exp(-30 - m) underflows to EXACT
+0 in fp16, ~1e-13 in fp32). The old "mask clip" rule is thereby obsolete for this graph.
+
+### Gates
+
+- Torch self-test (vs `bi_wkv_forward`, realistic + extreme ranges): worst cosine
+  **0.99997** (realistic case 1.000001).
+- ORT gate, 10 diverse inputs (`~/qnn/gate/cumsum_gate_cosine.py`, current static model
+  vs cumsum model): min cosine **0.99999988**, max abs diff 7.4e-3. TIER1_GATE PASS.
+- Graph: 2,288 ONNX nodes vs 23,007 (10.1x fewer); ~2,559 DLC layers.
+
+## Step 5 — FP32 device run (50 REAL benchmark frames): ACCURACY PASS
+
+| Metric | Value |
+|---|---|
+| Device cosine vs host FP32 | **mean 0.999995, min 0.999980, max 0.999998** — GATE PASS (>= 0.99) |
+| Latency (SNPEDiag TOTAL_INFERENCE_TIME) | **mean 64.5 ms, p50 65.4, p99 88.3** (min 38.9, max 105.3) |
+| Wall-clock, 50 frames incl. DLC load | 6.7 s (old graph: 66 s) |
+| FP32 DLC size | 26.0 MB |
+
+- 8.1x faster than the old graph's FP32 row (521 ms). Still per-op-overhead-bound:
+  ~2.5k ops x ~21 us dispatch floor ~ 54 ms; the residual bulk is the q-shift's
+  410 Transposes + 492 Slices. The < 50 ms "success" bar is a near-miss (p50 65);
+  the 16-25 ms stretch needs the fusion work explicitly deferred to Semester 2.
+- **I/O layout note**: this DLC's input is read by snpe-net-run as RAW NHWC
+  [1,224,224,3] bytes (unlike the old model's DLC, which carried the NCHW logical
+  layout and transformed internally). Device input files must be written HWC-ordered
+  (`~/qnn/real_bench_nhwc/`); outputs are ONNX-layout [1,192,14,14] directly.
+
+## Step 6 — Quantized cumsum graph, REAL-frame calibration: ACCURACY GATE PASS
+
+Two-stage proven route (converter embeds, quantizer calibrates), calibration on the
+200 real frames (NHWC copies):
+
+1. Naive 8-bit dump for the clip rule: `vrwkv_cumsum_int8_naive_encoding.json`
+   (2,373 activations). **ZERO extreme scales** (no min < -1e30, no max > 1e30;
+   widest range 1065.5) — the old graph's 3,180+12 sentinel clips are OBSOLETE on this
+   graph (verified on the new dump, as mandated). Overrides =
+   all activations {16, int}, no clips.
+2. `snpe-onnx-to-dlc --quantization_overrides` → `qairt-quantizer --bias_bitwidth 32
+   --target_backend HTP`: `vrwkv_cumsum_all_int16.dlc`. Dump check: all 2,376
+   activations 16-bit, 0 extremes; params {16: 182, 8: 114, 32: 27}.
+
+Device results (50 real benchmark frames, --use_dsp, high_performance):
+
+| Variant (cumsum graph) | Device cosine vs host FP32 | Latency mean/p50/p99 | DLC size |
+|---|---|---|---|
+| FP32 (fp16 math) | **0.999995** (min 0.99998) | 64.5 / 65.4 / 88.3 ms | 26.0 MB |
+| naive INT8 (real calib) | **0.063** — TOTAL COLLAPSE | 56.8 / 59.9 / 81.4 ms | 7.57 MB |
+| **mixed INT16 act / INT8 w** | **0.9968** (min 0.9865) — **GATE PASS (>= 0.98)** | 118.2 / 118.4 / 150.5 ms | **7.78 MB** |
+
+Step 7 (SQNR widening iteration) NOT required — the gate passed without it.
+
+## Final comparison table (deck numbers come from THIS table)
+
+| Row | Graph | Calib/Bench data | Ops (ONNX) | Cosine vs host FP32 | Latency mean/p50/p99 (ms) | DLC size |
+|---|---|---|---|---|---|---|
+| FP32 | current (unrolled) | seed-7 noise | 23,007 | 0.999993 (noise) | 521.0 / 519.5 / 539.2 | 52.4 MB |
+| naive INT8 | current | noise | 23,007 | **0.283 — COLLAPSED** (noise) | 476.9 / 477.1 / 494.9 | 20.9 MB |
+| mixed INT16+clip | current | noise | 23,007 | 0.316 (noise; 8-bit flavor — invalid) | 526.9 / 527.0 / 533.9 | 25.7 MB |
+| FP32 | **cumsum** | **real frames** | **2,288** | **0.999995** (min 0.99998) | **64.5 / 65.4 / 88.3** | 26.0 MB |
+| naive INT8 | cumsum | real frames | 2,288 | **0.063 — COLLAPSED** | 56.8 / 59.9 / 81.4 | 7.57 MB |
+| mixed INT16/INT8 | cumsum | real frames | 2,288 | **0.9968 (min 0.9865) — GATE PASS** | 118.2 / 118.4 / 150.5 | **7.78 MB** |
+
+## Deliverable gates (measured on silicon, real ImageNet-val frames, high-performance profile)
+
+| Gate | Result |
+|---|---|
+| Real-model NPU execution | **ACHIEVED** (all six rows above) |
+| Device cosine >= 0.98 (quantized) | **PASS** — 0.9968 mean / 0.9865 min (mixed INT16 cumsum, real calibration) |
+| Latency 16-25 ms/frame | **MISS** — best 64.5 ms FP32 (8.1x over the old graph; dispatch-floor-bound at 2.5k ops; fusion = Semester 2) |
+| ~75% memory reduction | **EXCEEDED** — 7.78 MB vs 52.4 MB old FP32 DLC = **-85%** (-70% vs the cumsum FP32 DLC) |
+
+## Interpretation for the report
+
+1. **The collapse is precision-driven and now has both halves proven on silicon**:
+   naive INT8 collapses (0.283 old / 0.063 cumsum), INT16 activations with honest
+   real-frame calibration hold (0.9968). The cumsum graph is MORE 8-bit-fragile (the
+   prefix sums amplify 8-bit step size) but MORE 16-bit-robust — the chunked
+   renormalization keeps every tensor's range tight, which is exactly what INT16
+   per-tensor encodings need.
+2. **On this runtime the FP32/fp16-math row dominates the quantized row on BOTH
+   accuracy and latency** (0.999995 @ 64.5 ms vs 0.9968 @ 118 ms): SNPE's 16a path on
+   the dsp_fixed8_tf-labeled flavor applies "less efficient quantization internally"
+   (docs) — visible as 1.8x latency. The INT16 model is the memory-optimal deployment
+   (7.78 MB); the FP32 model is the speed-optimal one (26 MB). Both are deployable.
+3. **Two toolchain findings are portable lessons**: (a) the converter silently
+   transposes CumSum graphs' I/O; (b) the HTP's fp16 exp(-inf) = e^-1, not 0 — never
+   feed -inf-range sentinels into exp on this target (finite -30 pad instead).
+4. Remaining latency headroom is op-count fusion (q-shift Slice/Transpose chains) and
+   the Tier-2/Tier-3 fused-WKV work — Semester 2 scope per the standing decisions.

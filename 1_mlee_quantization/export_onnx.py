@@ -58,6 +58,7 @@ def _install_shims(torch):
     returns the pure-torch WKV transcription instead of compiling CUDA."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from bi_wkv_torch import RUN_WKV
+    import bi_wkv_cumsum
 
     class BaseModule(torch.nn.Module):
         def __init__(self, init_cfg=None):
@@ -116,8 +117,8 @@ def _install_shims(torch):
     #   wkv_cuda = load(name="bi_wkv", sources=[...])
     # at import time; return an object exposing bi_wkv_forward in pure torch.
     cpp_ext = types.ModuleType("torch.utils.cpp_extension")
-    cpp_ext.load = lambda *a, **k: types.SimpleNamespace(
-        bi_wkv_forward=RUN_WKV,
+    cpp_ext.load = lambda *a, wkv="kernel", **k: types.SimpleNamespace(
+        bi_wkv_forward=RUN_WKV if wkv == "kernel" else bi_wkv_cumsum.RUN_WKV_CUMSUM,
         bi_wkv_backward=lambda *a, **k: a)
     sys.modules["torch.utils.cpp_extension"] = cpp_ext
 
@@ -135,7 +136,7 @@ def _install_shims(torch):
     return RUN_WKV
 
 
-def load_vrwkv(repo_dir: str, ckpt_path: str, size: int = 224):
+def load_vrwkv(repo_dir: str, ckpt_path: str, size: int = 224, wkv: str = "kernel"):
     repo = Path(repo_dir).expanduser().resolve()
     if not repo.exists():
         sys.exit(f"[error] Vision-RWKV repo not found at {repo}. "
@@ -154,7 +155,8 @@ def load_vrwkv(repo_dir: str, ckpt_path: str, size: int = 224):
     spec.loader.exec_module(vrwkv_mod)
 
     # upstream forward calls RUN_CUDA(...) which does .cuda(); replace it.
-    vrwkv_mod.RUN_CUDA = sys.modules["torch.utils.cpp_extension"].load().bi_wkv_forward
+    vrwkv_mod.RUN_CUDA = sys.modules["torch.utils.cpp_extension"].load(
+        wkv=wkv).bi_wkv_forward
 
     # VRWKV-Tiny per classification/configs/vrwkv/vrwkv_tiny_8xb128_in1k.py
     # (img_size 224, patch 16, embed_dims 192; all other args are class defaults)
@@ -230,11 +232,14 @@ def main():
     p.add_argument("--vrwkv_repo", default="~/qnn/Vision-RWKV")
     p.add_argument("--out", default="vrwkv_tiny.onnx")
     p.add_argument("--size", type=int, default=224)
+    p.add_argument("--wkv", default="kernel", choices=["kernel", "cumsum"],
+                   help="WKV implementation: original unrolled kernel transcription "
+                        "or the Tier-1 chunked-cumsum reformulation (bi_wkv_cumsum.py)")
     p.add_argument("--ckpt", default=DEFAULT_CKPT,
                    help=f"local path to vrwkv_t_in1k_224.pth (from {CKPT_URL})")
     args = p.parse_args()
 
-    model = load_vrwkv(args.vrwkv_repo, args.ckpt, args.size)
+    model = load_vrwkv(args.vrwkv_repo, args.ckpt, args.size, args.wkv)
     dummy, ref = export(model, args.out, args.size)
     verify(args.out, model, dummy, ref)
 

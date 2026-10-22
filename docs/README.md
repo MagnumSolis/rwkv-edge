@@ -22,6 +22,30 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Oct 23 EXECUTED (doc 10 §Combined program run): the seventh decision's
+  program ran end-to-end and PASSED the accuracy gate on silicon.**
+  - Front A: no 16-bit SNPE-HTP flavor exists in QAIRT 2.51 (only
+    dsp_fixed8_tf; HTP opdef has UFIXED_POINT_16 but SNPE exposes no flavor)
+    — SDK-blocked; mixed precision had to ride on calibration, and it did.
+  - Front C: real ImageNet-1k-val calibration (200 frames, 181 classes) +
+    held-out 50-frame benchmark built and licensed (ImageNet Terms of
+    Access; provenance manifests).
+  - Tier-1 cumsum rewrite EXECUTED (`bi_wkv_cumsum.py`): exact gap-decay
+    math extracted from the kernel (A(p,g) = e^{k_g - w(|p-g|-1)}), chunk-16
+    with boundary renormalization + fp16-safe anchors, num/den op-fused;
+    23,007 ops -> 2,288. Two device-critical toolchain bugs found and fixed
+    (converter silently transposes CumSum I/O; **HTP fp16 exp(-inf) returns
+    e^-1, not 0** — finite -30 pad instead of the -1e38 sentinel).
+  - Device (OnePlus 15R, real frames, high_performance): FP32 cumsum
+    **0.999995 @ 64.5 ms** (8.1x faster than the old graph's 521 ms);
+    naive INT8 collapses (0.063); **mixed INT16/INT8 with real-frame
+    calibration: 0.9968 (min 0.9865) — the >= 0.98 quantized gate PASSES;
+    7.78 MB DLC (-85% vs old FP32)**. Latency gate (16-25 ms) still misses
+    (dispatch-floor-bound at 2.5k ops; fusion = Semester 2).
+  - The project thesis is now fully silicon-proven in both directions:
+    INT8 PTQ collapses the WKV (0.283 / 0.063); INT16 activations +
+    honest calibration + range-disciplined graph structure hold (0.9968).
+
 - **Seventh decision (Oct 23, doc 10 §Seventh decision): the combined
   program** to product-acceptable numbers (≤ 50 ms stretch 16–25, cosine
   ≥ 0.98, −60%): Front A (16-bit flavor enumeration FIRST — accuracy

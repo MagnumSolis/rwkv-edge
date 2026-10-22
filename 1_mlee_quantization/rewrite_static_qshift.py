@@ -23,6 +23,10 @@ from onnx import helper, numpy_helper
 
 SRC = "/home/visionary-solis/qnn/vrwkv_tiny_sim_clean.onnx"
 DST = "/home/visionary-solis/qnn/vrwkv_tiny_static_raw.onnx"
+# optional argv overrides (same rewrite, other graphs — e.g. the cumsum export):
+#   python rewrite_static_qshift.py <src.onnx> <dst.onnx>
+if len(sys.argv) == 3:
+    SRC, DST = sys.argv[1], sys.argv[2]
 
 
 def tensor_shape(name, inits, shapes):
@@ -59,6 +63,14 @@ def main():
 
         assert indices in inits, (node.name, "indices not an initializer")
         idx = numpy_helper.to_array(inits[indices]).flatten().tolist()
+        if idx == []:
+            # no-op scatter (empty indices/updates — the q-shift zero-roll case):
+            # data passes through unchanged (verified pattern from the sim_clean
+            # repair, doc 10 step "Proof by minimal repair").
+            new_nodes.append(helper.make_node(
+                "Identity", [data], [node.output[0]], name=f"{node.name}_noop_id"))
+            n_rewritten += 1
+            continue
         assert idx == list(range(idx[0], idx[0] + len(idx))), (node.name, "non-contiguous indices")
         s, e = idx[0], idx[0] + len(idx)
 
