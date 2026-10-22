@@ -21,6 +21,18 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **BREAKTHROUGH + deliverable state (Oct 23, doc 10 §Track 2c / §Fifth
+  review decision):** SNPE-HTP runs what the QNN route crashes — the QNN
+  context route was the runtime bug (matq18 pair = repro). On-silicon
+  results: FP32 real model 0.999993 (full graph NPU-validated, Where
+  rewrite moot); naive INT8 0.283 — **the RWKV INT8 collapse is REAL on
+  the NPU** (host 0.994 was a dequantized-float artifact; thesis
+  confirmed); mixed INT16 0.316 INVALID (8-bit runtime flavor squashed
+  INT16 — mitigation still untested); latency 477–527 ms, proven
+  per-op-overhead-bound (23,007 ops × 21 µs) — fusion, not precision,
+  is the latency lever. Next: enumerate 16-bit HTP flavors (Front A,
+  primary) + document fusion plan (Front B, budget-boxed).
+
 - **BREAKTHROUGH — SNPE on-device HTP route works (Oct 22 night, doc 10
   §Track 2c): real-model NPU execution achieved for FP32 AND
   quantized.** snpe-net-run + libSNPE + libSnpeHtpV81 stub/skel +

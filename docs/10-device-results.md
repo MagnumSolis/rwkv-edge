@@ -1323,3 +1323,60 @@ not precision.
    flags / HTA?), a fused WKV op (the SDK's word_rnn example), or
    accepting the un-optimized academic-phase number and documenting the
    fusion roadmap for Semester 2.
+
+---
+
+# Fifth review decision (Oct 23, repo review): what Track 2c proved, and the two remaining fronts
+
+## State of the deliverable (measured on silicon, SNPE-HTP route)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Execution on NPU | **ACHIEVED** | matq18/mul18-INT8 correct (0.99998); FP32 real model correct (0.999993); 50-frame runs complete |
+| Cosine ≥ 0.98 (quantized) | **OPEN** | naive INT8 0.283 — genuine on-silicon collapse (mul18 control rules out runtime artifact); mixed INT16 0.316 **INVALID** — the `--use_dsp` flavor is 8-bit (`dsp_fixed8_tf`) and squashed INT16 encodings |
+| Latency 16–25 ms | **MISSED ~20×, cause proven** | 477–527 ms; per-layer diag: 23,007 ops at ~21 µs floor, no layer >0.1% — the unrolled graph is per-op overhead-bound; precision buys only 9% |
+| Memory | **Largely achieved** | quantized DLCs −60%/−51% vs FP32 DLC (final table in Q7) |
+
+## Interpretation (for the report — this is the thesis payoff)
+
+1. **The RWKV INT8 collapse is REAL on silicon** (0.283, matching ORT's 0.26).
+   Host-CPU quantized-DLC cosines (0.994) were dequantized-float artifacts.
+   The project's central claim is now NPU-validated.
+2. **The mixed-precision mitigation is UNTESTED, not disproven.** The 0.316
+   is an artifact of the 8-bit runtime flavor. The accuracy question is now:
+   does a 16-bit-capable HTP runtime flavor execute the INT16 model
+   faithfully?
+3. **Latency is an op-count problem, not a precision problem.** 23k ops
+   × 21 µs dispatch floor dominates. Fusion is the only path to 16–25 ms.
+
+## Approved next steps
+
+### Front A — 16-bit-capable runtime flavor (accuracy cell, PRIMARY)
+
+1. Enumerate SNPE HTP runtime flavors: `snpe-net-run --help` platform_options
+   / use_dsp values; check for fp16/16-bit fixed flavors in 2.51 (look for
+   `unsignedPD`, `fp16`, or `use_qaic`-style options and the SDK's
+   "HTP precision" docs). Record what exists.
+2. If a 16-bit flavor exists: run the mixed INT16+clip DLC, 50 seed-7
+   frames, device cosine vs host FP32. **This is the last accuracy cell.**
+3. If NO 16-bit flavor exists in 2.51: mixed precision on HTP is
+   SDK-blocked; record as toolchain limitation (with the FP16 finalizer
+   evidence from Q4) — the accuracy story for the report becomes:
+   collapse confirmed (0.283), mitigation requires FP16/INT16 HTP support
+   pending in a newer SDK (concrete, evidence-backed).
+
+### Front B — fusion/latency (big lever, secondary, bounded)
+
+1. Check `snpe-dlc-graph-prepare` / converter fusion options and the
+   SDK's HTP fusion documentation for elementwise-chain fusion.
+2. The candidate big lever: a FUSED WKV op (custom op package, the route
+   doc 9 originally deferred) or a chunked-fewer-ops re-export of the
+   Bi-WKV (fewer, larger ops). This is Semester-2-scale work — for now,
+   BUDGET-BOXED: document the plan + measure any cheap fusion flags on
+   the FP32 model only. Do not start a custom-op build this semester.
+
+### Standing items
+
+- matq18 Qualcomm repro package (assembled, unposted).
+- Q7 report: assemble the full results table (doc 10 now has every
+  measured number; Pareto plot = FP32 / naive INT8 / mixed rows).
