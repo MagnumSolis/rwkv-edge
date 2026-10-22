@@ -15,6 +15,8 @@ be understood and rebuilt from scratch. Read in order.
 | 7 | [Benchmarking & Reporting](07-benchmarking.md) | The 16–25 ms latency budget, raw-tensor ADB methodology, metrics for Prof. Vyas |
 | 8 | [PTQ Results Log](08-ptq-results-log.md) | Every measured number: export gate, the INT8 collapse (0.26/0.32/0.34), graph forensics, and the diagnosis that ORT's QDQ activation round-trips — not MatMul choice — drive the collapse |
 | 9 | [Laptop Runbook](09-laptop-runbook.md) | Exact commands for the QAIRT phase on your Ubuntu host: DLC conversion, per-node mixed-precision quantization (INT8 GEMMs + FP16 WKV), HTP compile (v81/sm8845), device benchmark |
+| 10 | [QNN Toolchain Results Log](10-device-results.md) | Live results from the laptop phase: measured numbers, toolchain discoveries (QAIRT 2.51 breaks + workarounds), gates |
+| 11 | [Execution Brief](11-execution-brief.md) | Self-contained phase-by-phase brief (Q1–Q7) for an agent executing the deployment on the laptop |
 
 ## Status log (most recent first)
 
@@ -29,5 +31,12 @@ be understood and rebuilt from scratch. Read in order.
   Bi-WKV transcription. ORT vs torch cosine = **1.000000**, max abs err
   2.96e-05 (gate ≥ 0.9999 — passed). Emitted opset 18 (dynamo exporter cannot
   downgrade `Pad` to 17; benign per the session log).
-- **Next:** run doc 9 on the laptop with the OnePlus 15R connected (QNN SDK +
-  adb exist only there).
+- **Laptop phase IN PROGRESS (docs 10, 11):** device attached (serial
+  3C167P001DX00000); onnxsim done (134.8 → 44.0 MiB, MACs unchanged — math
+  identical); FP32 DLC converted OK (28 MB, 143.8M MACs, 5.9M params).
+  QAIRT 2.51 toolchain discoveries: `snpe-dlc-info` crashes, the
+  `snpe-dlc-quantize` wrapper is broken, `snpe-dlc-quant` has no overrides
+  flag — use `qairt-quantizer` (details in doc 10).
+- **Next:** execute docs/11-execution-brief.md phases Q1–Q7 (calibration →
+  naive INT8 collapse point → mixed-precision cosine ≥ 0.98 gate → v81/sm8845
+  HTP compile → device benchmark 16–25 ms/frame).

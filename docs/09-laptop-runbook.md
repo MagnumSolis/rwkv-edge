@@ -1,6 +1,15 @@
 # 9. Laptop Runbook — QNN Quantization & Device Deployment
 
-Everything in docs 1–8 runs anywhere. This doc is the exact sequence to run
+Everything in docs 1–8 runs anywhere.
+
+> **CORRIGENDUM (2026-10-22, from live execution — see doc 10):** in QAIRT
+> 2.51 the `snpe-dlc-quantize` wrapper is broken (bash getopt bug) and
+> `snpe-dlc-quant` has **no** `--quantize_overrides` flag. Use
+> `qairt-quantizer` instead; overrides are supplied as an encodings JSON
+> (dump with `--dump_encoding_json`, or embed via the converter's
+> `--quantization_overrides`). The step-3 commands below are kept for
+> historical context; the current authoritative procedure is
+> **docs/11-execution-brief.md** (phases Q1–Q7). This doc is the exact sequence to run
 **on the Ubuntu host ("wheel-of-fortune")** with the QAIRT SDK at
 `~/qnn/qairt/2.51.0.260929` and the OnePlus 15R attached. It also implements
 the decision from doc 8 §8.6: quantization happens in *Qualcomm's* toolchain
