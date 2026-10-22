@@ -126,6 +126,24 @@ def build_mul18():
     return m, [("X", (1, 16))]
 
 
+def build_matq18():
+    # Track-2 decisive cell (third review decision): ONE MatMul, nothing
+    # else, INT8 per-tensor. Even this fails on-device (with and without
+    # snpe-dlc-graph-prepare) -> quantized execution itself is broken on
+    # this stack; it is not op content or graph size.
+    rng = np.random.default_rng(11)
+    w = rng.standard_normal((16, 8)).astype(np.float32)
+    graph = helper.make_graph(
+        [helper.make_node("MatMul", ["X", "W"], ["Y"])], "matq18",
+        [helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, 16])],
+        [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 8])],
+        [numpy_helper.from_array(w, "W")],
+    )
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    m.ir_version = 8
+    return m, [("X", (1, 16))]
+
+
 def build_scon18():
     # rewrite pattern: out = Concat(data[0:1], updates[1:3], data[3:4], axis=0)
     w = RNG.standard_normal((192, 8)).astype(np.float32)
@@ -160,7 +178,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for name, builder in [("ge18", build_ge18), ("wh18", build_wh18),
                           ("wh18b", build_wh18b), ("mul18", build_mul18),
-                          ("scon18", build_scon18)]:
+                          ("matq18", build_matq18), ("scon18", build_scon18)]:
         m, inputs = builder()
         onnx.checker.check_model(m)
         path = os.path.join(OUT, f"{name}.onnx")

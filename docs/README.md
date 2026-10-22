@@ -21,6 +21,27 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **TWO-TRACK RUN (Oct 22 night, doc 10 §Two-track run): both tracks
+  STOPPED at decision-tree endpoints.** Track 1: GatherElements→rewrite
+  (formulation 2: family A Slice+Where, family B one-hot MatMul
+  row-selection) is BIT-EXACT (max abs diff 0.0, min cosine 0.99999988)
+  and all readers pass — but the FP32 HTP compile now fails on
+  **q::Select.exe (Where)**, a third blocker: float-mode HTP supports
+  only scalar-index Gather (probed: 4-element 1-D indices fail) and no
+  Select at all, and the model has 3,324 ORIGINAL Wheres — the FP32
+  device row is unreachable without the review-gated Where rewrite
+  (all model Wheres have static bool conds → mechanical exact
+  mask*X+(1-mask)*Y formulation recorded for that review). Track 2:
+  graph-prepare hypothesis DISPROVEN — snpe-dlc-graph-prepare succeeds
+  (SM8845 offline cache embedded) but **matq18 (ONE INT8 MatMul) still
+  fails on device** with/without prepare (cDSP qurt_exit crash +
+  skelExecute err 1003); release-notes check found no quantized-HTP-v81
+  runtime requirement; deploy-stack provenance md5-verified. Quantized
+  execution is broken at the most basic level on the verified 2.51
+  stack. Candidates for review: Where→arithmetic rewrite (FP32 row),
+  lib-safe skel variant / extensions-config / newer QAIRT (quantized
+  path), and the matq18 pair as a minimal Qualcomm support repro.
+
 - **OVERTURNING RESULT — the device blocker is quantization, not ops (Oct
   23, doc 10 §On-device synthetic isolation / §Third review decision):**
   the mul18 differential control runs as FP32 and fails as INT8. Every

@@ -1010,3 +1010,136 @@ deliverable-if-necessary); cosine ≥ 0.98 for quantized vs FP32.
 pre-approved), Track 2 second (investigative — STOP at the first
 graph-prepare result either way if budget is tight; a clean failure report
 of matq18-with-prepare is a valid stopping point).
+
+---
+
+# Two-track run (Oct 22 night, per the third review decision): Track 1 rewrite bit-exact but FP32 compile hits a THIRD blocker (Where/Select.exe, review-gated); Track 2 graph-prepare hypothesis DISPROVEN — a 1-op INT8 MatMul fails on device
+
+Artifacts: `~/qnn/static_v2/` (Track 1), `~/qnn/iso/` (probes + matq18).
+Rewrite script: `1_mlee_quantization/rewrite_gatherelements_to_gather.py`
+(formulation 2). All compiles carry the mandatory
+`os_linux.cc:253:Setting libnative architecture to v85 (requested arch is
+v81)` + `Cache binary for SM8845 copied ...` lines.
+
+## Track 1 — GatherElements rewrite: bit-exact gate PASS; FP32-compile gate FAILS on q::Select.exe
+
+**Formulation 1 (flat 1-D Gather)** — GatherElements → Reshape(data,[-1]) +
+Gather(flat, flat_idx const [6144], axis=0) + Reshape. Bit-exact, but the
+FP32 compile fails at op creation. Probe synthetics (gp1/gp3/gp5/gp6,
+`~/qnn/iso/gp*.onnx`) isolated the rule: **float-mode q::Gather accepts
+ONLY scalar (rank-0) indices** — 1-D index tensors of 6144, 192 and even 4
+elements all fail with the same error, while the model's 2,304 scalar-index
+Gathers pass:
+
+```
+graph_prepare.cc:211::ERROR:could not create op: q::Gather
+graph_prepare.cc:213::ERROR:Op creation failure, op id=... (q::Gather) total_inputs=4
+```
+
+**Formulation 2 (per family, all 312 GatherElements have constant
+indices):**
+- Family A (168 ops, axis=2, idx values ∈ {0} or {0,v}): all-zero →
+  `Slice(data, 0:1, axis=2)`; two-valued → `Where(idx!=0 mask,
+  Slice(data, v:v+1), Slice(data, 0:1))`.
+- Family B (144 ops, axis=1, idx verified CONSTANT along the last axis →
+  pure row selection): `Reshape(P[32,196] one-hot 0/1 const @
+  Reshape(data, [196,192]), [1,32,192])` — exact for finite data, MatMul
+  is the proven HTP class.
+
+**Gate results:**
+- Bit-exact: PASS — 10-input gate (`~/qnn/gate/v2_gate_cosine.py`,
+  A=`vrwkv_tiny_static.onnx`, B=`vrwkv_tiny_static_v2.onnx`): **max abs
+  diff 0.0 on all 10 inputs**, mean cosine 1.00000004, min 0.99999988.
+  (The raw pre-onnxsim model passes identically; an early Slice
+  starts-bug was caught by this gate and fixed.)
+- Readers: PASS — DLC 52,472,000 B (`INFO_CONVERSION_SUCCESS`; only the
+  12 benign Clip warnings, zero ScatterND/GatherElements warnings);
+  snpe-net-run OK; snpe-dlc-info exit 0 (params 5,898,432 identical; MACs
+  143M → 318M — the 144 one-hot MatMuls add ~175M exact-copy MACs);
+  qairt-quantizer OK.
+- **FP32 HTP compile: FAIL — new blocker.** After GatherElements is
+  eliminated, the compile now aborts at the FIRST Where op:
+
+```
+tcm_migration.cc:2207::ERROR:no properties registered for q::Select.exe
+graph_prepare.cc:211::ERROR:could not create op: q::Select.exe
+graph_prepare.cc:213::ERROR:Op creation failure, op id=0x5c18600000138 (q::Select.exe) total_inputs=3
+  <E> "node_gather_where" generated: could not create op
+  <E> Finalize Graph for Idx = 0 failed with error = 1002   (exit 15, empty ctx dir)
+```
+
+**Conclusion:** the HTP FLOAT-mode op set is far smaller than the
+quantized-mode set. `q::Select.exe` (Where) has no float properties — and
+the model contains 3,324 ORIGINAL Where ops (WKV masks), which would block
+the FP32 compile regardless of the GatherElements rewrite. The FP32 device
+row is unreachable without a Where rewrite — the op class the review
+explicitly placed behind a new review ("Where implicated → do NOT touch
+without review"). **Track 1 STOPPED at the gate; no Where rewrite
+performed.** Recorded for that review: every Where in this model has a
+STATIC bool cond (verified: `Where(cond_init, X_dyn, zeros_init)`), so an
+exact arithmetic rewrite `maskf*X + (1-maskf)*Y` is mechanical (~10k
+nodes, exact for finite values modulo ±0), and family A could drop its
+Wheres the same way. Op counts static → v2: GatherElements 312 → 0,
+MatMul 84 → 228, Where 3,324 → 3,468, Slice 372 → 684, Reshape 86 → 374;
+ONNX 46,049,376 → 45,609,898 B.
+
+## Track 2 — snpe-dlc-graph-prepare: runs fine, does NOT fix quantized execution; matq18 (1 INT8 MatMul) still fails
+
+```bash
+snpe-dlc-graph-prepare --input_dlc matq18_int8.dlc --htp_socs sm8845 \
+    --output_dlc matq18_int8_prepared.dlc
+# [INFO]   SM8845 :  Success        (prepared DLC 67,772 B, offline cache embedded)
+```
+
+matq18 = ONE MatMul ([1,16]→[1,8]), INT8 per-tensor, 8 gaussian calib
+frames. Both variants compile clean (49,152 B binaries, v85/v81 +
+`Cache binary for SM8845 copied` lines, 1 benign GraphHtpSettings error
+each). Device (OnePlus 15R, same deploy/env as all runs):
+
+| Cell | Device result |
+|---|---|
+| matq18 INT8 (unprepared) | **FAIL** — `Graph Execution failure / Context Free failure` |
+| matq18 INT8 (graph-prepared) | **FAIL** — same; logcat: `Process on cDSP0 CRASHED ... libQnnHtpV81Skel.so ... qurt_exit()`, `skelExecute call failed with err 1003`, `Graph matq18 failed in execution with err 1003` |
+
+**Even a single INT8 MatMul fails at runtime.** The quantized execution
+path is broken at the most basic level on this stack — independent of op
+content (Mul/Where/GatherElements/MatMul), graph size (1 op to 25k ops),
+offline cache, and requant cleanliness.
+
+**15-min release-notes check (per instruction):** QAIRT 2.51
+release notes contain NO documented runtime requirement for quantized
+HTP v81 execution (no missing-library or config note). The
+`htp_backend.html` library-layout guidance (stub/prepare/skel colocation;
+"one copy of each library") is satisfied by the deploy dir, and
+**deploy-stack provenance verified by md5**: device skel ==
+`lib/hexagon-v81/unsigned/libQnnHtpV81Skel.so` (2.51), qnn-net-run ==
+`bin/aarch64-android`, libQnnHtp/System/V81Stub/HtpPrepare ==
+`lib/aarch64-android` — all MATCH. No further documented remediation
+exists in this SDK version.
+
+## STOP — both tracks at their decision-tree endpoints; escalated for review
+
+Per the decision tree: Track 1 → Where implicated → new review required
+(no rewrite performed). Track 2 → matq18 fails after prepare → release
+notes checked → STOP. Candidate directions (NOT executed):
+
+1. **Where→arithmetic rewrite** (review-gated): unblocks the FP32
+   compile → FP32 device row. All 3,324 model Wheres have static bool
+   conds → mechanical exact rewrite.
+2. **Quantized path**: with even a 1-op INT8 repro failing on a
+   provenance-verified 2.51 stack, next candidates are the signed-sk
+   variant (`lib-safe/hexagon-v81/unsigned/`), qnn-net-run with an HTP
+   backend-extensions JSON config (documented route for perf/runtime
+   options), or a newer QAIRT SDK.
+3. **Minimal reproducible case for Qualcomm support**: the matq18 pair
+   (1-MatMul INT8 context binary, clean compile, skelExecute err 1003 /
+   cDSP qurt_exit on SM8845) is a self-contained bug report.
+
+## Inventory additions
+
+| Artifact | Size |
+|---|---|
+| `vrwkv_tiny_static_v2.onnx` (GatherElements-free, bit-exact) | 45,609,898 B |
+| v2 FP32 DLC (readable by all readers; HTP-compile blocked by Where) | 52,472,000 B |
+| matq18_int8.dlc / _prepared.dlc | 9,600 / 67,772 B |
+| matq18 INT8 HTP binaries (both variants) | 49,152 B each |
