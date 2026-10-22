@@ -21,6 +21,19 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **OVERTURNING RESULT — the device blocker is quantization, not ops (Oct
+  23, doc 10 §On-device synthetic isolation / §Third review decision):**
+  the mul18 differential control runs as FP32 and fails as INT8. Every
+  model ever executed on the device is FP32; every quantized binary has
+  failed regardless of op content (including a pure Mul chain). Q6's
+  "ScatterNd does not execute" conclusion RETRACTED as dtype-confounded.
+  Plan: Track 1 — execute the pre-approved GatherElements→Gather rewrite
+  to unblock the FP32 compile, then FP32 device run of the real model
+  (full-graph NPU validation + latency comparison row). Track 2 — leading
+  hypothesis: the bypassed broken wrapper's `snpe-dlc-graph-prepare` HTP
+  offline-prepare step was never run on our quantized DLCs; test with a
+  1-MatMul INT8 synthetic before redoing real compiles.
+
 - **ISOLATION RESULT (Oct 22 night, doc 10 §On-device synthetic
   isolation): op-class conclusions OVERTURNED — the discriminator is
   QUANTIZATION.** The mandated synthetic matrix ran through the full

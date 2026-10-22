@@ -942,3 +942,71 @@ claim). Candidate directions for the review (NOT executed):
 4. The older QAIRT-release-notes check (dropped earlier for budget)
    now has a concrete question to answer: HTP quantized-DLC runtime
    requirements in 2.51.
+
+---
+
+# Third review decision (Oct 23, repo review): the blocker is QUANTIZED-GRAPH EXECUTION, not any op class
+
+## What the isolation proved
+
+The mul18 differential control is decisive: the SAME graph (100 Mul +
+MatMul) RUNS as FP32 and FAILS as INT8 on this device/skel. Across the
+entire project, every model that has ever executed on the device is FP32;
+every quantized model has failed, regardless of op content.
+
+**Retraction:** the doc-10 §Q6 conclusion "ScatterNd does not execute on
+the HTP v81 skel" was dtype-confounded (scat18-INT8 vs ctrl18-FP32) and
+is UNSUPPORTED. Likewise the GatherElements/Where implications from the
+post-rewrite Q6 failure. The static Q-shift rewrite remains valid and
+necessary (it fixed the proven zero-dim deserializer bug) — but no op
+class has been shown to be a device blocker.
+
+## Approved plan (two parallel tracks)
+
+### Track 1 — FP32 real-model device run (near-term win, APPROVED)
+
+The FP32 runtime path is proven working (mul18-FP32 ran a 100-op elementwise
+chain — exactly the WKV regime). The only thing between us and a full
+FP32 vrwkv device run is the FP32 compile's `QNN_GatherElements` failure.
+**The pre-approved GatherElements→Gather rewrite is now executed under
+Track 1** (purpose changed — no longer "fix quantized execution" but
+"unblock the FP32 compile"), with the same gate: bit-exact 10-input script,
+all readers, then **FP32 HTP compile must SUCCEED** (this time it is the
+gate — the whole point), then FP32 device run of the real model:
+50 seed-7 frames, detailed profiling, latency + device cosine. This
+delivers the FP32 row of the benchmark table and validates the ENTIRE graph
+(including all 3,252 Where + 2,436 Gather + rewritten Slice/Concat chains)
+on real silicon.
+
+### Track 2 — why quantized graphs fail at runtime (investigative, bounded)
+
+Leading hypothesis (check FIRST, cheap): the bypassed `snpe-dlc-quantize`
+wrapper contained an "Use Offline Prepare" branch invoking
+**`snpe-dlc-graph-prepare`** for HTP (`enable_htp`). We bypassed the
+wrapper (it was broken) and never ran graph-prepare on the quantized
+DLCs. HTP offline preparation may be REQUIRED for quantized graphs before
+context-binary generation. Test: run `snpe-dlc-graph-prepare --help`,
+then prepare the naive-INT8 DLC, re-compile, device-run the smallest
+quantized cell first (matq18: 1 MatMul, INT8) — if graph-prepare fixes
+matq18, redo the real quantized compiles through the same route.
+
+Secondary checks if graph-prepare is not it:
+- quantized-MatMul-only synthetic (matq18) both with and without prepare
+  — narrows whether even a single INT8 GEMM fails;
+- device runtime lib set (v81 stub/skel versions, any additional quantized-
+  runtime .so required by 2.51);
+- newer QAIRT release notes for quantized-HTP-v81 requirements (this was
+  previously dropped for budget; now it has a concrete subject — 15 min).
+
+### Gates unchanged
+
+v81/sm8845 lines in every compile; latency gate 16–25 ms applies to the
+quantized deliverable (the FP32 run is a comparison row and a fallback
+deliverable-if-necessary); cosine ≥ 0.98 for quantized vs FP32.
+
+## Cost rules
+
+20-minute block → STOP with verbatim error. Track 1 first (deterministic,
+pre-approved), Track 2 second (investigative — STOP at the first
+graph-prepare result either way if budget is tight; a clean failure report
+of matq18-with-prepare is a valid stopping point).
