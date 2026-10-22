@@ -20,8 +20,19 @@ be understood and rebuilt from scratch. Read in order.
 | 12 | [Project Explainer](12-project-explainer.md) | Everything about the project from scratch: vision, RWKV math, toolchain, quantization thesis, all results and the current blocker — for a newcomer reading top-to-bottom |
 | 13 | [Decision Index](13-decision-index.md) | Every review decision, approval, waiver, and retraction with reasoning — the project's governance record |
 | 14 | [Final Results & Findings](14-final-results.md) | THE compiled Semester-1 report: full results table, thesis arc, latency finding, toolchain findings, gate scorecard, S2 roadmap |
+| 15 | [S2 Roadmap & Handoff](15-semester2-roadmap-and-handoff.md) | Semester-2 technical roadmap, architecture strategy (RWKV-core + conv cascade), product/SK plan, publication/patent posture, talk tracks, and session handoff rules |
 
 ## Status log (most recent first)
+
+- **SEMESTER-1 CLOSED — HANDOFF DOC (Oct 23, doc 15):** compiled the full
+  S2 roadmap (Q-shift fusion → ~25 ms; HOFAR + rPPG + fusion classifier;
+  cascade front-end; deepfake-corpus training = the product's critical
+  path; backbone bake-off), the architecture position (RWKV stays the core
+  — temporal evidence is the product; conv-class only as cascade
+  front-door), the quantization-latency talk track (measured why quantized
+  is currently slower; fusion-first ordering), publication/patent posture,
+  and the standing session rules. **A new session starts here: read 14 →
+  10 → 13 → 15.**
 
 - **SEMESTER-1 ENGINEERING COMPLETE (Oct 23, doc 14):** combined program
   executed end-to-end. Accuracy gate PASSED on silicon — **0.9968**
