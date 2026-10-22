@@ -21,6 +21,15 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Static Q-shift rewrite DONE (Oct 23, doc 10 §Static-rewrite run):**
+  192 ScatterND → Slice+Concat, gate (a)–(c) PASSED (bit-exact, all
+  readers); FP32 compile's ScatterNd.tcm error GONE. New FP32-path-only
+  failure on pre-existing GatherElements (312 ops) — WAIVED for the FP32
+  comparison (quantized HTP path compiles them fine); caveat: if the Q6
+  device run implicates GatherElements at runtime, second rewrite review
+  (GatherElements→Gather, same gate class). Resume: re-quantize →
+  accuracy ladder → quantized HTP compiles → Q6 device benchmark → Q7.
+
 - **DECISION (Oct 22 night, repo review): option (a) APPROVED** — rewrite
   the 192 Q-shift rolls as **static Gather (or Slice+Concat) with constant
   indices**, behind the same bit-exact + all-readers + clean-FP32-compile

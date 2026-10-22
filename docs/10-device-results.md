@@ -568,3 +568,71 @@ Q-shift, 16 per block × 12 blocks):
   once FP16 support lands in a newer SDK.
 - Host-CPU quantized-DLC cosine is NOT authoritative INT8 behavior; the
   device run is. All host numbers get re-validated on-device.
+
+---
+
+# Static-rewrite run (2026-10-23) + waiver decision on gate (d)
+
+## Rewrite executed (option a, per prior decision)
+
+Each of the 192 ScatterNDs (verified: all reduction='none', contiguous
+constant indices) became `Concat(data[0:s], updates, data[e:L])` — the
+approved per-element Slice+Concat fallback (for these contiguous-block
+overwrites, a single Gather would need the same two slices plus a
+permutation Gather — strictly more ops). Script:
+`1_mlee_quantization/rewrite_static_qshift.py`.
+
+| Op | sim_clean | static |
+|---|---|---|
+| total nodes | 24,932 | 25,124 |
+| ScatterND | 192 | **0** |
+| Slice | 180 | 372 |
+| Concat | 12 | 204 |
+| Transpose | 974 | 974 |
+
+ONNX 46,093,571 → 46,049,376 B.
+
+## Rewrite gate results
+
+- **(a) PASS** — bit-exact vs sim_clean on the 10-input gate script
+  (seed 123): max abs diff 0.0, min cosine 0.99999988.
+- **(b) PASS** — ScatterND = 0.
+- **(c) PASS** — DLC 52,404,104 B (MACs/params identical);
+  qairt-quantizer OK (naive INT8 20,891,504 B + fresh encoding dump at
+  `~/qnn/static/`), snpe-net-run OK, snpe-dlc-info exit 0.
+- **(d) PARTIAL — WAIVED by review (see below).** ScatterNd.tcm error
+  **GONE** (zero ScatterNd lines in the FP32 compile log), but the FP32
+  float-TCM compile now fails one op later:
+
+```
+[ ERROR ] tcm_migration.cc:2207::ERROR:no properties registered for q::QNN_GatherElements
+[ ERROR ] graph_prepare.cc:211::ERROR:could not create op: q::QNN_GatherElements
+...
+[ ERROR ] Finalize Graph for Idx = 0 failed with error = 1002
+```
+
+## Waiver decision (Oct 23, repo review)
+
+**Criterion (d) is WAIVED for the FP32 comparison compile.** Its purpose
+was to verify the ScatterNd removal unblocked compilation — verified
+(ScatterNd error absent). The blocker is now `QNN_GatherElements` (312
+pre-existing ops, untouched by the rewrite; the old compile died at
+ScatterNd before reaching them). Critically, **all three quantized HTP
+compiles in Q5 succeeded with these exact 312 GatherElements present** —
+the failure is specific to the FP32 float-TCM path. The FP32 binary is a
+comparison point, not the deliverable.
+
+**Caveat carried forward:** Q5 taught us compile-success ≠
+runtime-success (ScatterNd compiled clean, then failed on device). If the
+**Q6 device run** fails and the evidence implicates GatherElements at
+runtime, that becomes a SECOND rewrite review: GatherElements with static
+indices is rewritable as Gather (same math-preserving surgery class,
+same bit-exact gate). Do not pre-emptively rewrite it.
+
+**Resume at step 3 of the post-rewrite plan** (doc 10 §Review decision):
+re-quantize from the static encoding dump (all-INT16 activations + INT8
+weights + mask clip, re-verified on the new dump) → accuracy ladder
+(≥ 0.98) → HTP compiles of the quantized variants (v81/sm8845 lines,
+zero requant errors) → **Q6 device run** (the authoritative test for both
+ScatterNd-free execution AND GatherElements runtime behavior) → Q7
+report.
