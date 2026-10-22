@@ -14,7 +14,7 @@ chain at a glance. Full details live in the doc 10 sections named below.
 | 4 | Oct 23 | **Isolate on-device before second rewrite** (synthetic GatherElements/Where/controls) | Runtime error names no op; no speculative 312-op surgery | DECISIVE: mul18 FP32-runs/INT8-fails overturned ALL op-class conclusions |
 | 5 | Oct 23 | **Retract "ScatterNd unsupported" conclusion; two-track plan** (FP32 via GatherElements rewrite + graph-prepare hypothesis) | dtype-confound proven; same graph runs FP32, fails INT8 | GatherElements rewrite done (bit-exact); graph-prepare DISPROVEN by matq18 |
 | 6 | Oct 23 | **Test SNPE on-device HTP runtime** (Track 2c) | With content/size/cache excluded, the runtime route itself was the suspect; SNPE eats the same DLCs | BREAKTHROUGH: SNPE runs everything QNN crashed; FP32 0.999993; INT8 collapse confirmed (0.283) |
-| 7 | Oct 23 | **Combined program to product-acceptable numbers** (Front A 16-bit flavor FIRST → Front C real-frame calibration → Tier-1 cumsum reformulation → re-quantize → final table) | Accuracy and latency have independent proven causes; levers compose without trade-offs | IN EXECUTION |
+| 7 | Oct 23 | **Combined program to product-acceptable numbers** (Front A 16-bit flavor FIRST → Front C real-frame calibration → Tier-1 cumsum reformulation → re-quantize → final table) | Accuracy and latency have independent proven causes; levers compose without trade-offs | **EXECUTED — accuracy gate PASSED (0.9968), memory −85%, latency 8.1× (64.5 ms, gate still open, fusion = S2)** |
 
 ## Standing policies (established across decisions)
 
@@ -41,3 +41,14 @@ graphs are cleaner). Keeping the retraction in the record is the point:
 the docs show not just what we concluded, but what we concluded *wrong*
 and how the error was caught. That's the methodology Prof. Vyas should
 see.
+
+## Decision 7 outcome (recorded Oct 23, program completion)
+
+All fronts executed: Front A SDK-blocked (no 16-bit SNPE-HTP flavor in
+QAIRT 2.51 — documented); Front C delivered real ImageNet-val
+calibration + held-out benchmark (license recorded); Tier-1 cumsum
+reformulation passed every gate (bit-exact, 23,007 → 2,288 ops, 521 →
+64.5 ms); final quantized run **passed the accuracy gate on silicon:
+0.9968 (≥ 0.98)** with −85% memory. Latency gate remains open with a
+proven dispatch-bound cause — Semester-2 fusion scope. Compiled report:
+doc 14.

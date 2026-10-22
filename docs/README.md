@@ -19,8 +19,20 @@ be understood and rebuilt from scratch. Read in order.
 | 11 | [Execution Brief](11-execution-brief.md) | Self-contained phase-by-phase brief (Q1–Q7) for an agent executing the deployment on the laptop |
 | 12 | [Project Explainer](12-project-explainer.md) | Everything about the project from scratch: vision, RWKV math, toolchain, quantization thesis, all results and the current blocker — for a newcomer reading top-to-bottom |
 | 13 | [Decision Index](13-decision-index.md) | Every review decision, approval, waiver, and retraction with reasoning — the project's governance record |
+| 14 | [Final Results & Findings](14-final-results.md) | THE compiled Semester-1 report: full results table, thesis arc, latency finding, toolchain findings, gate scorecard, S2 roadmap |
 
 ## Status log (most recent first)
+
+- **SEMESTER-1 ENGINEERING COMPLETE (Oct 23, doc 14):** combined program
+  executed end-to-end. Accuracy gate PASSED on silicon — **0.9968**
+  (mixed INT16/INT8, real ImageNet-val calibration); memory **−85%**
+  (7.78 MB); latency **64.5 ms** FP32 (8.1×; 16–25 ms gate open —
+  dispatch-bound, fusion = Semester 2). Thesis fully validated on the NPU:
+  naive INT8 collapses (0.283/0.063), mixed precision holds (0.9968).
+  Two novel toolchain findings (HTP fp16 exp(−inf)=e⁻¹; converter
+  CumSum transpose). Deployment: FP32 speed-optimal, INT16 memory-optimal.
+  **The deliverable report is docs/14-final-results.md.** Remaining:
+  Pareto plot + deck sync (writing only).
 
 - **Oct 23 EXECUTED (doc 10 §Combined program run): the seventh decision's
   program ran end-to-end and PASSED the accuracy gate on silicon.**

@@ -318,35 +318,27 @@ Via the SNPE-HTP on-device runtime:
 5. Controlled synthetic isolations (1-op models) are the cheapest
    decisive experiments in a toolchain investigation.
 
-## 7. Current state & the combined program (what's running now)
+## 7. Final state (Oct 23, program executed — doc 14 has the compiled report)
 
-Measured on silicon, via the SNPE-HTP route (doc 10 §Track 2c):
+Measured on silicon, real ImageNet-val frames, high-performance profile:
 
 | Gate | Status | Number |
 |---|---|---|
-| Runs on the Hexagon NPU | ✅ achieved | FP32 0.999993 over 50 frames |
-| Memory reduction | ✅ largely achieved | −60% (naive INT8 DLC) |
-| Cosine ≥ 0.98 (quantized) | ⏳ open | INT8 collapses (0.283); mixed untested (8-bit flavor) |
-| Latency 16–25 ms | ⚠️ missed ~20×, cause proven | 477–527 ms; op-overhead-bound |
+| Runs on the Hexagon NPU | ✅ achieved | FP32 0.999995, all 6 variants |
+| Cosine ≥ 0.98 (quantized) | ✅ **PASS** | **0.9968** (mixed INT16/INT8, real calib) |
+| Memory reduction | ✅ **exceeded** | **−85%** (7.78 MB vs 52.4 MB) |
+| Latency 16–25 ms | ⚠️ missed, cause proven | **64.5 ms** (8.1×; dispatch-bound; fusion = S2) |
 
-The **combined program** (doc 10 §Seventh decision) composes four
-independent levers, none trading accuracy against latency:
-1. **Front A** — enumerate 16-bit HTP runtime flavors (the accuracy route);
-2. **Front C** — real-frame calibration (replacing Gaussian-noise
-   calibration — honest activation ranges, plus report credibility);
-3. **Tier-1** — the chunked-cumsum WKV reformulation: the recurrence is an
-   exponentially-weighted prefix sum, so the 196-step scan becomes ~10
-   vectorized ops per block instead of ~2,000 — ~100× fewer ops, attacking
-   the proven latency cause (and reducing error compounding as a bonus);
-4. High-performance HTP power profile on all final measurements.
-
-End state target: **≤ 50 ms (stretch 16–25 ms) at cosine ≥ 0.98, −60%
-memory.** If the 16-bit flavor doesn't exist in this SDK, the accuracy
-story closes as "mitigation SDK-pending" — documented, evidenced, and
-honest. Tier-3 (a true fused-WKV custom HTP op) is the Semester-2 endgame.
-
-Also standing: the matq18 pair (one INT8 MatMul that crashes the QNN route
-but runs SNPE) is a ready minimal repro for Qualcomm support.
+The combined program executed end-to-end: Front A (no 16-bit flavor —
+SDK-blocked, documented), Front C (real ImageNet-val calibration with
+license/provenance manifests), Tier-1 (chunked-cumsum reformulation:
+23,007 → 2,288 ops, 521 → 64.5 ms), and the final quantized device run
+(0.9968 gate PASS). Two novel toolchain findings along the way: HTP
+fp16 exp(−inf) = e⁻¹ (fixed with a −30 pad), and the converter's
+silent CumSum I/O transpose. The complete compiled report — the doc to
+hand Prof. Vyas — is **docs/14-final-results.md**; the deployment verdict:
+FP32 = speed-optimal, mixed INT16/INT8 = memory-optimal; quantization's
+speed payoff unlocks after Semester-2 fusion.
 
 ## 8. The repo & how to work in it
 
@@ -404,6 +396,6 @@ rwkv-edge/
 
 ---
 
-*Authored 2026-10-22; rewritten 2026-10-23 after the SNPE breakthrough and
-silicon measurements. Sections 6–7 now reflect the full debugging arc and
-the combined program. Doc 10 remains the live results log.*
+*Authored 2026-10-22; rewritten 2026-10-23 through the combined program's
+completion. §6 is the debugging saga, §7 the final state. The compiled
+report is doc 14; the live log is doc 10.*
