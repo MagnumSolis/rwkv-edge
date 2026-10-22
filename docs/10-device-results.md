@@ -249,3 +249,243 @@ spirit; re-verify on ≥10 diverse inputs for the record.
    frames) before final numbers (Q1 shared-seed caveat).
 4. Keep the SDK bug evidence (SIGFPE + zero-extent deserializer failure)
    for the Prof. Vyas report — a legitimate toolchain-maturity finding.
+
+---
+
+# Resume run (2026-10-22 PM, post-approval): fix gate + phases Q2–Q6
+
+All commands run on wheel-of-fortune, conda `qnn`, QAIRT 2.51, with
+`QAIRT_SDK_ROOT=SNPE_ROOT=QNN_SDK_ROOT=~/qnn/qairt/2.51.0.260929`.
+Working artifacts in `~/qnn`. The stale "Next steps" above was executed in
+this run.
+
+## Step 5 — Fix gate: PASSED (all three criteria)
+
+**Gate 1 — ORT equivalence, 10 diverse inputs** (script
+`~/qnn/gate/fix_gate_cosine.py`: gaussian, uniform, wide/narrow gaussian,
+half-normal, U[0,1], constant, structured-halfplane, gradient ramp, mixture;
+rng seed 123): `vrwkv_tiny_sim_clean.onnx` vs `vrwkv_tiny_sim.onnx` is
+**bit-exact — max abs diff 0.0 on all 10 inputs**; mean cosine 1.00000004,
+min 0.99999988 → **PASS** (≥ 0.99999).
+
+**Gate 2 — all readers accept the re-converted DLC.** Fresh conversion of
+`vrwkv_tiny_sim_clean.onnx` → `vrwkv_tiny_clean_fp32.dlc`
+(`INFO_CONVERSION_SUCCESS`, log `~/qnn/convert_gate.log`):
+
+| Metric | Blocked DLC (step 4) | Clean DLC (this run) |
+|---|---|---|
+| File size | 28,400,080 B | **52,321,968 B** |
+| MACs | 143,768,844 | 143,768,844 (identical) |
+| Params | 5,898,432 | 5,898,432 (identical) |
+| `qairt-quantizer` | FAIL (deserialize) | **OK** (quantized through Q2) |
+| `snpe-net-run` (1 host frame) | error 331 | **OK** → `features.raw` 150,528 B |
+| `snpe-dlc-info` | AttributeError crash | **OK**, exit 0 |
+
+Full tensor list saved at `~/qnn/dlc_info_clean.log` (22,761 ops) — used as
+the Q4 tensor-name enumerator. Toolchain gotcha discovered: **snpe-net-run's
+input_list takes plain ABSOLUTE paths with NO `# tensor` header** (the
+qnn-net-run header form gives `error_code=204; One or more specified output
+layers don't exist`); relative paths give `Failed to open input file`.
+
+**Gate 3 — op counts / sizes before → after** (ONNX level; the blocked DLC's
+internal counts are unreadable by definition):
+
+| Op | `vrwkv_tiny_sim.onnx` | `vrwkv_tiny_sim_clean.onnx` |
+|---|---|---|
+| Total nodes | 25,004 | **24,932** (−72) |
+| ScatterND | 216 | **192** (−24 no-op branches) |
+| Slice | 204 | 180 (−24) |
+| Transpose | 998 | 974 (−24) |
+| all other ops | unchanged | unchanged |
+
+ONNX size 46,101,884 → 46,093,571 B. Post-optimization DLC graph (clean):
+22,761 ops — Eltwise_Binary 12,097, Eltwise_Ternary 3,252, Eltwise_Unary
+2,400, Gather 2,436, Reshape 674, Transpose 1,023, ElementWiseNeuron 48,
+ScatterNd 192, StridedSlice 180, GatherElements 312, FullyConnected 84,
+LayerNorm 26, Pad 24, Concat 12, Conv2d 1.
+
+Note on DLC size: the clean FP32 DLC is 52.3 MB vs the blocked one's 28.4 MB
+(same MACs/params) — the rewire+onnxsim pass changed how the converter packs
+weights. Both baselines are reported below; the quantized DLC/binary sizes
+are the gates that matter.
+
+## Step 6 — Phase Q1 amendment: seed-7 benchmark frames (caveat resolved)
+
+`generate_raw_tensors.py --onnx vrwkv_tiny_sim_clean.onnx --num 50 --seed 7
+--out_dir deploy7` → 50 × 602,112 B. The seed-42 calib/benchmark overlap no
+longer applies: all numbers below use the seed-7 set (`~/qnn/deploy7/`).
+
+## Phase Q2 — naive full-INT8 (the collapse data point, QNN flavor)
+
+The doc-11 command (`--use_per_row_quantization`) quantizes
+(21,392,872 B) but the resulting DLC **cannot run on the host CPU runtime**:
+
+```
+error_code=202; error_message=Invalid fixed point parameter. Dequantization
+of axis-quant tensor is not supported for FullyConnected; error_component=Dl System; line_no=157
+```
+
+Per the decision tree, adapted: all quantized DLCs use **per-tensor**
+(`--bias_bitwidth 32 --target_backend HTP` without per-row; per-tensor FC
+weights are fully HTP-supported). Naive per-tensor DLC:
+`~/qnn/q2_naive/vrwkv_tiny_int8_naive_pertensor.dlc`, **20,748,408 B**, and
+its dumped encoding JSON (the Q4 name/encoding source).
+
+## Phase Q3 — host cosine, FP32 vs naive INT8 (50 seed-7 frames)
+
+**Mean cosine 0.994256 (min 0.990287, max 0.996443).** The ORT-style collapse
+(0.26) does NOT reproduce in the QNN toolchain on host: the QNN quantizer
+emits per-tensor asymmetric encodings without QDQ activation round-trips,
+and the SNPE CPU runtime executes the quantized DLC with dequantized weights.
+Caveat recorded: host-CPU execution of a quantized DLC is not a faithful
+INT8 activation simulation — the **HTP device run is the authoritative
+accuracy test** (see Q6: blocked). The naive number stands as the
+toolchain-comparable collapse measurement.
+
+## Phase Q4 — mixed precision: FP16 blocked by the SDK; INT16 fallback PASSES after widening
+
+WKV slice (repo `wkv_sensitive_matmuls` on the clean ONNX): **72 of 84**
+MatMuls sensitive; backward slice → 11,568 chain tensors, **10,752 present
+in the DLC** (+96 `_fc`/`.nfc` converter variants) + 72 weights.
+
+### FP16 (dtype float) — blocked in QAIRT 2.51, verbatim evidence
+
+1. Chains+weights+constants float (AIMET 0.6.1 via converter
+   `--quantization_overrides`): quantizer fails at finalization —
+   `RuntimeError: updateConvertQInfo: Encoding for the tensor full doesn't
+   exist. There are no overrides as well as no generated encodings for this
+   tensor.` (the `full` [32,1,192] static mask constant is consumed only by
+   float-marked eltwise ops → no generated encoding; param overrides are
+   provably ignored by the finalizer: an embedded valid INT8 override for
+   `full` also fails).
+2. Naive-dump full-override file (every tensor encoded, WKV flipped to
+   float16): same `full` failure.
+3. Partial override, activations only, empty param section: same failure.
+4. `snpe-dlc-quant --override_params` (legacy route): same failure.
+5. V2 flow (`--use_quantize_v2`, requires `QNN_SDK_ROOT`): on 0.6.1-embedded
+   data → `RuntimeError: getRescaledQInfo: Unkown rescaling case. Original:
+   u8; Converted: und`; on a v2.0.0-schema file → converter rejects float
+   entirely: `ValueError: Unsupported datatype found in overrides: float16`
+   (the converter's v2.0.0 dtype table has only uint2..int32 + microscaling).
+
+**Conclusion: an FP16 elementwise WKV chain that consumes static constants
+cannot be finalized by this SDK version.** Documented as a toolchain
+limitation; no graph was modified.
+
+### INT16 fallback (pre-approved) — first attempt FAILS
+
+WKV chains INT16 (`{"bitwidth": 16, "dtype": "int"}`), GEMMs INT8 →
+quantizes OK (24,240,152 B; 16,707 activations end up 16-bit via
+propagation, 9,681 8-bit). Host cosine **0.950834 (min 0.900760) — FAIL**,
+worse than naive. Per-layer diagnosis via `snpe-net-run --debug` (all 22,761
+layer outputs, mixed vs FP32, frame 0): corruption concentrated in WKV
+eltwise tensors (e.g. `sub_4420` cosine −0.243686, FP32 mean −0.41 vs mixed
++3.86; `exp_1139` 0.9326; full ranking `~/qnn/gate/sqnr_ranking_mixed.txt`).
+Cause: the **3,759 auto-inserted dtype-convert ops at int16↔int8 activation
+boundaries**.
+
+### Widening iteration 1 (SQNR-informed): ALL activations INT16 — PASSES
+
+Removing every activation-precision boundary (22,629 activations INT16,
+weights INT8) → `~/qnn/q4_widen1/vrwkv_tiny_all_int16.dlc`
+(25,491,568 B). Host cosine **mean 0.995137 (min 0.991942, max 0.996863)
+→ GATE ≥ 0.98 PASS** (one widening iteration used of two allowed).
+
+### Mask-encoding clip (device-enabling encoding fix, not a model change)
+
+The model's WKV masks use −1e38 sentinels (`torch.full`): 3,192 activations
+calibrate to [−1e38, 0] + the `full` constant + 12 `exp_*` tensors spanning
+36 orders (max 5.5e34 from `exp(+1e38·k)`). Proof of clip safety: in the
+FP32 debug dump those tensors contain ONLY exact −1e38 sentinels (or
+−5.5e34 derivatives) and real data in (−1e4, 0] — nothing between, so
+clipping the encoding min to −1e4 (and the exp max to 100) alters only
+masked sentinels, never data. Overrides pin those encodings
+(`~/qnn/all_int16_clip_overrides.json`) → `~/qnn/q4_widen1c/
+vrwkv_tiny_all_int16_clip.dlc` (25,517,552 B), zero extreme scales remain.
+Host cosine unchanged: **0.995137 (min 0.991942, max 0.996863) — PASS**.
+
+## Phase Q5 — HTP context binary (sm8845): gate PASS for quantized; FP32 FAILS
+
+**Mandatory gate lines (verbatim, clip-model compile):**
+```
+os_linux.cc:253:Setting libnative architecture to v85 (requested arch is v81)
+cacheGenerationCommand platform option: ... htp_socs=sm8845 ...
+Cache binary for SM8845 copied to ctx_clip/vrwkv_clip_htp.bin.SM8845
+```
+
+| DLC | Binary | Compile errors |
+|---|---|---|
+| naive INT8 (per-tensor) | 24,514,560 B | **4,080×** `q_elementwise.h:1198::ERROR:scale too large for requant` |
+| mixed INT16-WKV | 34,762,752 B | **4,129×** same |
+| mixed INT16 + mask clip | **59,625,472 B** | **0** (clean) |
+| FP32 (comparison point) | — | **FAILED, exit 15, empty dir** |
+
+The requant errors are model-intrinsic (identical in naive INT8): the −1e38
+mask constants produce fixed-point requant scales ~1e37 that the HTP
+elementwise engine cannot represent. The compiler still emits a binary —
+and per pitfall 6 the "copied" line proves nothing: those binaries CRASH the
+cDSP at runtime (Q6). The mask-encoding clip removes every requant error.
+
+**FP32 compile failure (verbatim):**
+```
+[ ERROR ] graph_prepare.cc:211::ERROR:could not create op: q::ScatterNd.tcm
+[ ERROR ] graph_prepare.cc:213::ERROR:Op creation failure, op id=0xb986b0000003b (q::ScatterNd.tcm) total_inputs=4
+[ ERROR ] graph_prepare.cc:199:  Input 0: id=[0x39] op=[Const] ...
+```
+No DDR-bandwidth summary line was emitted by the generator for any model.
+
+## Phase Q6 — BLOCKED: ScatterNd does not execute on the HTP v81 skel
+
+Every quantized vrwkv binary fails identically on device (OnePlus 15R,
+deploy dir /data/local/tmp/qnn, v81 stub/skel confirmed working via hello):
+
+```
+Executing Graphs
+Graph Execution failure
+Context Free failure
+```
+
+For the requant-broken binaries the cDSP crashes (logcat):
+```
+CDSP0:[R]: ############################### Process on cDSP0 CRASHED!!!!!!! ###
+Process "/frpc/f0574ca0 qnn-net-run" crashed in thread ... libQnnHtpV81Skel.so
+... because Application called qurt_exit()
+```
+For the clean-compile clip binary (no crash, silent failure):
+```
+Error 0x27: remote_handle64_invoke failed for handle ..., interface libQnnHtpV81Skel.so method 3 on domain 100000
+```
+
+**Isolation (same device, same libs, same input-list format):**
+
+| Model | ScatterNd ops | Device result |
+|---|---|---|
+| hello (MatMul) | 0 | **runs** (verified again this run) |
+| ctrl18 FP32 control (synthetic) | 0 | **runs** |
+| scat18 INT8 (synthetic ScatterNd+MatMul) | 1 | **Graph Execution failure** |
+| vrwkv naive / mixed / clip | 192 | **Graph Execution failure** |
+| vrwkv FP32 | 192 | compile fails (`ScatterNd.tcm`, above) |
+
+Root cause: **the 192 non-empty Q-shift ScatterNd ops do not execute on the
+HTP v81 runtime** (compile emits them, skel aborts at execute). Latency gate
+(16–25 ms/frame) UNMEASURABLE. Device cosines unobtainable.
+
+**STOP per doc 11's decision tree (ScatterND branch): verbatim errors above;
+no graph modification applied without review.** Candidate remediations for
+the review: (a) rewrite the Q-shift rolls as static Gather/Slice+Concat
+(graph change → needs the same bit-exact + all-readers gate as the approved
+ScatterND fix); (b) check a newer QAIRT for HTP ScatterNd support;
+(c) QairtGpu/cDSP-float comparison route (would not meet the NPU latency
+contract).
+
+## Model inventory (sizes)
+
+| Artifact | Size | vs FP32 DLC (52,321,968 B) |
+|---|---|---|
+| clean FP32 DLC | 52,321,968 B | — |
+| naive INT8 DLC | 20,748,408 B | −60.4% |
+| mixed INT16 (all-act, gate-passing) DLC | 25,491,568 B | −51.3% |
+| naive INT8 HTP binary | 24,514,560 B | −53.1% |
+| mixed INT16+clip HTP binary | 59,625,472 B | +13.9% (int16 act buffers) |
+| ONNX sim / sim_clean | 46,101,884 / 46,093,571 B | — |
+| original ONNX + .data | ~141.7 MB | −82% to the naive DLC |

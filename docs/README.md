@@ -21,6 +21,27 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Laptop phase through Q5; Q6 BLOCKED on ScatterNd-on-HTP (2026-10-22 PM
+  resume run):** the approved graph fix PASSED its gate (clean vs sim ONNX
+  bit-exact on 10 diverse inputs; clean DLC readable by qairt-quantizer,
+  snpe-net-run, and snpe-dlc-info; op counts/sizes recorded in doc 10 step
+  5). Q2 naive INT8: host cosine **0.994256** — the ORT 0.26 collapse does
+  NOT reproduce in the QNN toolchain (per-tensor encodings, no QDQ
+  round-trips; caveat: host CPU runs dequantized weights, device is
+  authoritative). Q4: FP16-WKV is **unbuildable in QAIRT 2.51** (five
+  verbatim failure modes, doc 10 §Q4); the pre-approved INT16 fallback
+  scored 0.9508 (int16↔int8 convert-op corruption, SQNR-diagnosed), and
+  widening to all-INT16 activations PASSED: **0.995137** (gate ≥ 0.98).
+  Q5: HTP compiles for sm8845 with the v81/sm8845 log gate PASS; the −1e38
+  mask constants caused 4,080+ requant-scale errors (fixed by encoding
+  clips — clean compile); the FP32 comparison compile FAILS on
+  `ScatterNd.tcm`. Q6: **every vrwkv binary fails on device with "Graph
+  Execution failure"** — isolated by synthetic controls to the 192 Q-shift
+  **ScatterNd ops, which do not execute on the HTP v81 skel** (hello and a
+  ScatterNd-free control run; a 1-op ScatterNd synthetic fails identically).
+  Latency gate unmeasurable; STOPPED per doc 11's ScatterND branch, no
+  graph modification. Remediation options for review in doc 10 §Q6.
+  Full log: doc 10 (resume run section).
 - **Laptop phase BLOCKED at Q2 — QNN deserializer bug (2026-10-22):** the
   FP32 DLC (both the original and a fresh re-convert) is rejected by every
   SDK reader (`qairt-quantizer`, `snpe-net-run` error 331,
@@ -56,6 +77,8 @@ be understood and rebuilt from scratch. Read in order.
   rewires + onnxsim, `vrwkv_tiny_sim_clean.onnx`) is ORT-verified
   bit-exact vs the original (cosine 1.0000001). Fix APPROVED with a
   mandatory equivalence + all-readers gate (doc 10 §Decision).
-- **Next:** apply the fix gate → resume doc-11 phases Q2–Q7 (naive INT8
-  collapse point → mixed-precision cosine ≥ 0.98 gate → v81/sm8845 HTP
-  compile → device benchmark 16–25 ms/frame).
+- **Next (review needed):** decide the ScatterNd remediation (Q-shift →
+  static Gather/Slice+Concat rewrite behind the same bit-exact +
+  all-readers gate as the approved ScatterND fix, newer QAIRT check, or a
+  non-NPU comparison route) → then device benchmark (16–25 ms/frame gate)
+  and the Prof. Vyas report.
