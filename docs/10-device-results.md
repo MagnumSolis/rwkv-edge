@@ -1380,3 +1380,83 @@ not precision.
 - matq18 Qualcomm repro package (assembled, unposted).
 - Q7 report: assemble the full results table (doc 10 now has every
   measured number; Pareto plot = FP32 / naive INT8 / mixed rows).
+
+---
+
+# Sixth decision (Oct 23, repo review): Tier-1 WKV graph reformulation — the cumsum export
+
+## Motivation
+
+The latency diagnosis (23,007 ops × ~21 µs dispatch floor) makes op COUNT the
+only lever that matters. The current Bi-WKV export unrolls the sequential
+scan per timestep (~10 small elementwise ops × 196 steps × 2 directions ×
+12 blocks). But the WKV recurrence is structurally a **weighted prefix
+sum** and admits a closed-form vectorized formulation with ~100× fewer ops.
+
+## The math
+
+Forward WKV state (per channel, decay w fixed after training):
+
+  a_t = Σ_{i≤t} w^(t-i) · k_i        b_t = Σ_{i≤t} w^(t-i) · (k_i v_i)
+
+Both are exponentially-weighted prefix sums. Scale trick:
+
+  b_t = w^t · Σ_{i≤t} (k_i v_i) / w^i = w^t · cumsum( (k_i v_i) · w^(-i) )
+
+Same for a_t with k_i · w^(-i). So per block+direction the entire scan
+becomes: two elementwise scales, two CumSum ops, one elementwise
+re-scale, one divide (b_t/a_t), plus the existing per-timestep outputs.
+~10 vectorized ops per (block, direction) instead of ~2,000 → total graph
+in the low hundreds of ops.
+
+## Stability caveats (MUST be handled, in order)
+
+1. w^(-i) grows as i→196 — if w < 1 the scale factor spans up to
+   w^(-196) ≈ e^196·|↽w| → inf risk. Mitigation: **chunked cumsum**
+   (compute the scan in chunks of ~16–32 steps, re-normalizing the
+   accumulator at each chunk boundary) — the standard RWKV trick; keeps
+   dynamic range bounded. Chunk size is a tunable; start with 16.
+2. The model's −1e38 mask sentinels interact with the scales — re-check
+   the mask clip rule on the new encoding dump.
+3. Float32 cumsum over 196 steps is associativity-different from the
+   sequential scan → NOT bit-exact. Gate: torch-reference cosine ≥ 0.999
+   vs the current model on the 10-input gate script, max abs diff
+   recorded.
+
+## Toolchain prerequisites (10-minute checks FIRST, cheap)
+
+- Synthetic ONNX with 1 CumSum (+MatMul) → convert → DLC readers →
+  SNPE-HTP device run. If CumSum doesn't survive the converter/HTP,
+  STOP and report (fallback: Tier-2 semi-fused vectorized export).
+- If the converter lowers CumSum into something huge, check the DLC op
+  census before proceeding.
+
+## Execution plan
+
+1. CumSum synthetic toolchain check (above).
+2. Rewrite `bi_wkv_torch.py` forward as the chunked-cumsum formulation
+   (new file `bi_wkv_cumsum.py`; keep the original for reference).
+3. Torch-level gate vs the current model: 10-input script, cosine
+   ≥ 0.999 (expect ~1e-6 float noise; record max abs diff).
+4. Re-export via export_onnx.py with the new kernel → vrwkv_tiny_cumsum.onnx
+   → onnxsim → op census (expect hundreds of ops, not 23k).
+5. Convert → all readers → FP32 SNPE-HTP device run FIRST (accuracy
+   cosine + latency — this alone may hit the latency gate).
+6. Quantize (all-INT16 + mask clip, re-verified) → device run → the
+   accuracy cell (with whatever runtime flavor Front A found).
+7. Record the full comparison table: ops, latency, cosine, size —
+   current vs cumsum, FP32 and quantized.
+
+## Gates
+
+- Toolchain: CumSum survives to HTP execution (synthetic).
+- Math: torch cosine ≥ 0.999 vs current model.
+- Device FP32: cosine ≥ 0.99 vs host FP32; latency target: as low as
+  measurable — success is < 50 ms, stretch is the original 16–25 ms.
+- Device quantized: cosine ≥ 0.98 (with a 16-bit flavor if available).
+
+## Cost rules
+
+CumSum synthetic check + torch rewrite are the budget-critical cells;
+STOP with verbatim errors on any toolchain rejection. Do NOT attempt
+Tier-3 (custom op package) — that is Semester-2 work.

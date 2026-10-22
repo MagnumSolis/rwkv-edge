@@ -21,6 +21,16 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Sixth decision (Oct 23, doc 10 §Sixth decision): Tier-1 WKV graph
+  reformulation approved** — rewrite the exported scan as a chunked-cumsum
+  (exponentially-weighted prefix sum) formulation: ~100× fewer ops
+  (23k → hundreds), attacking the proven per-op-overhead latency cause
+  without custom-op work. Gates: CumSum synthetic toolchain check FIRST;
+  torch cosine ≥ 0.999; device FP32 latency success < 50 ms
+  (stretch 16–25); quantized ≥ 0.98 with a 16-bit flavor. Stability via
+  chunked re-normalization (w^(-196) range risk). Tier-3 custom op
+  remains Semester-2 scope.
+
 - **BREAKTHROUGH + deliverable state (Oct 23, doc 10 §Track 2c / §Fifth
   review decision):** SNPE-HTP runs what the QNN route crashes — the QNN
   context route was the runtime bug (matq18 pair = repro). On-silicon
