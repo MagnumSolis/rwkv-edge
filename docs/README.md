@@ -21,6 +21,18 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **DECISION (Oct 22 night, repo review): option (a) APPROVED** — rewrite
+  the 192 Q-shift rolls as **static Gather (or Slice+Concat) with constant
+  indices**, behind the same bit-exact + all-readers + clean-FP32-compile
+  gate as the approved ScatterND fix. Reasoning: the Q-shift roll is a
+  static permutation; Gather is a proven-working HTP op in this graph
+  (2,436 already compile clean), so replacing ScatterNd removes the only
+  proven-unexecutable op class. Spec + rewrite gate + post-rewrite
+  execution plan (re-quantize → accuracy ladder → FP32/INT8/mixed HTP
+  compiles → device benchmark → Q7 report): doc 10 §Review decision.
+  (b) newer-QAIRT ScatterNd support check runs in parallel, non-blocking;
+  (c) QairtGpu rejected (latency contract).
+
 - **Laptop phase through Q5; Q6 BLOCKED on ScatterNd-on-HTP (2026-10-22 PM
   resume run):** the approved graph fix PASSED its gate (clean vs sim ONNX
   bit-exact on 10 diverse inputs; clean DLC readable by qairt-quantizer,
