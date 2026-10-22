@@ -18,6 +18,7 @@ be understood and rebuilt from scratch. Read in order.
 | 10 | [QNN Toolchain Results Log](10-device-results.md) | Live results from the laptop phase: measured numbers, toolchain discoveries (QAIRT 2.51 breaks + workarounds), gates |
 | 11 | [Execution Brief](11-execution-brief.md) | Self-contained phase-by-phase brief (Q1–Q7) for an agent executing the deployment on the laptop |
 | 12 | [Project Explainer](12-project-explainer.md) | Everything about the project from scratch: vision, RWKV math, toolchain, quantization thesis, all results and the current blocker — for a newcomer reading top-to-bottom |
+| 13 | [Decision Index](13-decision-index.md) | Every review decision, approval, waiver, and retraction with reasoning — the project's governance record |
 
 ## Status log (most recent first)
 

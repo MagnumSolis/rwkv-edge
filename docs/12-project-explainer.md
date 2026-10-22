@@ -246,97 +246,107 @@ generator, compile/deploy script), `docs/` (this knowledge base).
 
 ---
 
-## 6. The current blocker, fully explained
+## 6. The debugging saga (Oct 22–23) — how every blocker fell
 
-### 6.1 What happened
+This is the part worth studying: five toolchain landmines, each hit, root-
+caused with controlled experiments, and either fixed with bit-exact graph
+surgery or routed around. Doc 10 has every verbatim error; here's the arc.
 
-At phase Q2 (the first quantization run), **every** Qualcomm tool that
-tried to read our FP32 DLC failed with a deserialization error
-(`qairt-quantizer`, `snpe-net-run`, `qnn-context-binary-generator`, and —
-retroactively explained — `snpe-dlc-info`'s mysterious crash from
-earlier). A fresh re-convert produced an identical failure: the
-converter **emits a DLC that Qualcomm's own readers cannot read back.**
+### 6.1 The DLC nobody could read (Q2 blocker)
 
-### 6.2 How the root cause was found (worth learning from)
+Every SDK tool failed to deserialize the FP32 DLC the converter itself had
+just written. Root cause by prefix-bisect: the Q-shift's *empty rolls*
+produce 24 ScatterND ops with zero-sized update tensors — a mathematical
+no-op, but the SDK's serializer writes a record its own readers cannot
+repopulate (one bisect cut even crashed the converter with SIGFPE).
+**Fix:** remove the 24 no-op scatters (bit-exact, gated) — `vrwkv_tiny_sim_clean.onnx`.
 
-1. **Sanity isolation**: a trivial known-good DLC reads fine → the
-   toolchain itself works. A synthetic model with ScatterND converts
-   and reads fine → ScatterND is not inherently the problem.
-2. **Prefix bisect**: export progressively larger prefixes of the graph
-   (6 → 2,089 → 4,172 → … → 25,002 nodes) and convert+read each. The
-   6-node stem (patch embedding) reads OK; anything containing one
-   VRWKV block fails. Classic binary-search debugging applied to a
-   graph.
-3. **Fine bisect inside block 0**: the failure localizes to the Slice →
-   Transpose → ScatterND chain at nodes 37–39 — the **Q-shift**.
-4. **The finding**: our graph contains **48 tensors with a zero-sized
-   dimension** (24 Slices producing [1,0,14,14] and 24 Transposes
-   producing [0,1,14,14]) feeding **24 ScatterNDs whose update input is
-   empty**. These are the *empty rolls* of Q-Shift: when the cyclic
-   shift moves by zero patches, the "piece that wrapped around" is
-   empty. Scattering zero elements is a mathematical no-op — but the
-   SDK's serializer writes a record its own deserializer cannot
-   repopulate. (One bisect cut even crashed the converter with a native
-   SIGFPE — a divide-by-zero on the zero dimension.)
+### 6.2 "ScatterNd doesn't run on v81" — a conclusion we later retracted
 
-This is a **Qualcomm SDK bug** triggered by our graph shape, not an error
-in our model. The 192 ScatterNDs with non-empty updates are unaffected.
+With the DLC readable, quantization + HTP compile succeeded (v81/sm8845
+lines, zero requant errors after clipping the −1e38 mask-sentinel
+encodings) — but every device run failed with "Graph Execution failure."
+A synthetic 1-op ScatterNd model failed identically while FP32 controls
+ran, so we concluded ScatterNd was unsupported on the HTP v81 runtime, and
+rewrote all 192 remaining Q-shift rolls as Slice+Concat (bit-exact). The
+rewrite was correct work — but the conclusion was WRONG (see 6.4).
 
-### 6.3 The fix, and why it's safe
+### 6.3 The compile onion: ScatterNd → GatherElements → Where
 
-Remove the 24 no-op ScatterND branches (or their zero-size tensors) from
-the graph. **This changes no math**: when the roll count is zero, the
-Q-shift output IS its input; the scatter of an empty update set is the
-identity operation. The agent built and validated a bit-exact fixed
-graph, staged it, and — exactly as the rules require — stopped for
-review instead of silently modifying the model.
+The FP32 comparison compile kept failing one op deeper each time:
+ScatterNd.tcm → (rewritten away) → QNN_GatherElements → (rewritten as
+one-hot MatMul / Slice+Where, bit-exact) → q::Select.exe (float-mode HTP
+supports no Where at all). The Wheres turned out to be moot (6.4) — the
+SNPE route executes float Where fine.
 
-**Decision (recorded in doc 10): APPROVED.** The fix is a validated
-no-op removal to route around a proven SDK bug. Mandatory gate before
-proceeding: (1) the fixed ONNX must match the unfixed one's outputs
-(cosine ≥ 0.99999 on ≥10 diverse inputs), (2) the re-converted DLC must
-be readable by *all three* readers (`qairt-quantizer`, `snpe-net-run`,
-`snpe-dlc-info`), (3) record before/after op counts.
+### 6.4 The decisive differential: it was QUANTIZATION, not ops
 
----
+The breakthrough experiment: the SAME 100-op synthetic graph RUNS as FP32
+and FAILS as INT8. Across the whole project, no quantized binary had ever
+executed on the device — every op-class conclusion was dtype-confounded
+(the ScatterNd "proof" compared an INT8 model against an FP32 control).
+The real fault: the QNN context-binary runtime route crashes on quantized
+graphs (even one INT8 MatMul), while SNPE's DSP runtime executes the same
+DLCs correctly. **The QNN quantized route was the bug all along.**
 
-## 7. What remains (roadmap to the deliverable)
+### 6.5 The SNPE breakthrough: everything runs, and the truth comes out
 
-Ordered, with gates — this mirrors doc 11's phases Q2–Q7:
+Via the SNPE-HTP on-device runtime:
+- FP32 real model: **cosine 0.999993** — the whole graph (3,324 Wheres,
+  all Gathers, all rewrites) runs correctly on the NPU.
+- Naive INT8: **0.283** — the RWKV INT8 collapse is REAL on silicon,
+  matching the lab's 0.26 prediction. The earlier host cosines (0.994)
+  were dequantized-float artifacts; only the device tells the truth.
+- Mixed INT16: 0.316 but INVALID — the `--use_dsp` flavor is 8-bit
+  (`dsp_fixed8_tf`) and squashed the INT16 encodings. Untested, not
+  disproven.
+- Latency: 477–527 ms/frame for ALL precisions — proven by per-layer
+  profiling to be per-op dispatch overhead (23,007 ops × ~21 µs), not
+  compute. **Op count, not precision, is the latency lever.**
 
-1. **Apply the fix gate** (§6.3) → re-convert FP32 DLC → all readers OK.
-2. **Q2 — naive full-INT8** on the QNN toolchain. Expect a low cosine
-   (~0.2–0.5) — that is not a failure, it is the *motivating data
-   point*: "uniform INT8 collapses the recurrence," now proven on the
-   deployment toolchain too.
-3. **Q3 — host cosine harness**: run FP32 DLC and quantized DLC on the
-   same 50 frames (host CPU via `snpe-net-run`), compute cosine. This
-   harness gets reused for every mixed-precision iteration.
-4. **Q4 — mixed precision**: build the overrides JSON (INT8 GEMMs, FP16
-   WKV chain via the backward-slice enumeration), quantize, evaluate.
-   **Gate: cosine ≥ 0.98.** If below, widen the FP16 set guided by
-   SQNR ranking (`sqnr_profile.py`; the quantizer also has native
-   `--act_quantizer_calibration sqnr`). INT16 fallback if FP16 is
-   rejected. Never widen blindly — every iteration gets recorded in
-   doc 10.
-5. **Q5 — HTP compile** for sm8845. **Gate: log must show `v81` and
-   `sm8845`** (v68/UNKNOWN_SDM = the silent wrong-arch failure). Also
-   compile the FP32 DLC for the latency comparison, and capture the
-   DDR-bandwidth summary (WKV memory-boundedness evidence).
-6. **Q6 — device benchmark**: push to the phone, 50 sequential frames,
-   `--profiling_level detailed`. **Gate: 16–25 ms/frame** (mean, p50,
-   p99 reported). Pull device outputs, cosine vs host FP32.
-7. **Q7 — report**: Pareto frontier plot (accuracy vs size vs latency
-   across FP32 / naive-INT8 / mixed variants), all numbers in doc 10,
-   status in README, benchmark report for Prof. Vyas.
+### 6.6 What the saga taught (the methodology lessons)
 
-**Risks & fallbacks** (pre-agreed, doc 9/11): HTP compile failure on
-some op → verbatim error, review together (do NOT silently modify). FP16
-friction → INT16 activations. Worst case → ONNX Runtime Mobile on ARM
-CPU (Termux) comparative study: MobileNetV4 vs ViT-Tiny vs Vision-RWKV
-quantization tolerance.
+1. Always include a dtype/precision differential control in any "op X is
+   unsupported" conclusion — the same graph at both precisions is the
+   only clean comparison.
+2. Compile-success ≠ runtime-success; "cache binary copied" lines prove
+   nothing (the generator prints them after failures).
+3. Host-CPU runs of quantized DLCs execute dequantized floats — they
+   cannot validate quantized accuracy. The device is the only truth.
+4. Bit-exact gates on every graph surgery caught two real bugs in our
+   own rewrites (a Slice starts-bug) before they shipped.
+5. Controlled synthetic isolations (1-op models) are the cheapest
+   decisive experiments in a toolchain investigation.
 
----
+## 7. Current state & the combined program (what's running now)
+
+Measured on silicon, via the SNPE-HTP route (doc 10 §Track 2c):
+
+| Gate | Status | Number |
+|---|---|---|
+| Runs on the Hexagon NPU | ✅ achieved | FP32 0.999993 over 50 frames |
+| Memory reduction | ✅ largely achieved | −60% (naive INT8 DLC) |
+| Cosine ≥ 0.98 (quantized) | ⏳ open | INT8 collapses (0.283); mixed untested (8-bit flavor) |
+| Latency 16–25 ms | ⚠️ missed ~20×, cause proven | 477–527 ms; op-overhead-bound |
+
+The **combined program** (doc 10 §Seventh decision) composes four
+independent levers, none trading accuracy against latency:
+1. **Front A** — enumerate 16-bit HTP runtime flavors (the accuracy route);
+2. **Front C** — real-frame calibration (replacing Gaussian-noise
+   calibration — honest activation ranges, plus report credibility);
+3. **Tier-1** — the chunked-cumsum WKV reformulation: the recurrence is an
+   exponentially-weighted prefix sum, so the 196-step scan becomes ~10
+   vectorized ops per block instead of ~2,000 — ~100× fewer ops, attacking
+   the proven latency cause (and reducing error compounding as a bonus);
+4. High-performance HTP power profile on all final measurements.
+
+End state target: **≤ 50 ms (stretch 16–25 ms) at cosine ≥ 0.98, −60%
+memory.** If the 16-bit flavor doesn't exist in this SDK, the accuracy
+story closes as "mitigation SDK-pending" — documented, evidenced, and
+honest. Tier-3 (a true fused-WKV custom HTP op) is the Semester-2 endgame.
+
+Also standing: the matq18 pair (one INT8 MatMul that crashes the QNN route
+but runs SNPE) is a ready minimal repro for Qualcomm support.
 
 ## 8. The repo & how to work in it
 
@@ -394,5 +404,6 @@ rwkv-edge/
 
 ---
 
-*Authored 2026-10-22 after the Q2 blocker diagnosis. Update when phases
-Q2–Q7 complete.*
+*Authored 2026-10-22; rewritten 2026-10-23 after the SNPE breakthrough and
+silicon measurements. Sections 6–7 now reflect the full debugging arc and
+the combined program. Doc 10 remains the live results log.*
