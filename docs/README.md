@@ -21,6 +21,15 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Seventh decision (Oct 23, doc 10 §Seventh decision): the combined
+  program** to product-acceptable numbers (≤ 50 ms stretch 16–25, cosine
+  ≥ 0.98, −60%): Front A (16-bit flavor enumeration FIRST — accuracy
+  baseline) → Front C (NEW: real-frame calibration + held-out benchmark,
+  replacing noise-calibration) → Tier-1 cumsum synthetic check → cumsum
+  rewrite → FP32 device run (high-performance profile) → real-frame-
+  calibrated quantization on the best flavor → SQNR widening if needed
+  → final table. Levers compose; none trades accuracy vs latency.
+
 - **Sixth decision (Oct 23, doc 10 §Sixth decision): Tier-1 WKV graph
   reformulation approved** — rewrite the exported scan as a chunked-cumsum
   (exponentially-weighted prefix sum) formulation: ~100× fewer ops

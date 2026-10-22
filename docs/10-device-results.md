@@ -1460,3 +1460,77 @@ in the low hundreds of ops.
 CumSum synthetic check + torch rewrite are the budget-critical cells;
 STOP with verbatim errors on any toolchain rejection. Do NOT attempt
 Tier-3 (custom op package) — that is Semester-2 work.
+
+---
+
+# Seventh decision (Oct 23, repo review): the combined program — accuracy AND latency to product-acceptable
+
+## Objective
+
+Current on-silicon state (naive INT8: 0.283 cosine, 477 ms) is unacceptable
+for the product. Target end state: **≤ 50 ms/frame (stretch 16–25) at
+cosine ≥ 0.98, −60% memory**. The two numbers have independent, proven
+causes and therefore independent, composable fixes:
+
+- Accuracy cause: INT8 encodings squeeze the recurrent state (collapse,
+  proven). Fix: precision + honest calibration.
+- Latency cause: 23,007 ops × 21 µs dispatch floor (proven by per-layer
+  profiling). Fix: op count. Precision is NOT a latency lever (9%).
+
+## Front C (NEW) — real-frame calibration data
+
+Current encodings were calibrated on GAUSSIAN NOISE (rng seed 42/7). Real
+image frames give the quantizer honest activation ranges — typically
+tighter encodings, direct accuracy recovery, and required for the report's
+credibility regardless.
+
+1. Source 150–200 frames: ImageNet-1k validation images (same domain as
+   the pretrained vrwkv_t_in1k weights; academically sourced) OR frames
+   from real face video (product-relevant; note provenance in doc 10).
+   Decide by availability; record the choice + license.
+2. Preprocess EXACTLY as export_onnx.py did (resize 224, center-crop,
+   normalize) → .npy (1,3,224,224) float32 → generate_raw_tensors.py
+   --real_frames → calib bins + list.
+3. Keep a held-out 50-frame real benchmark set (distinct from calib!).
+
+## The combined program (execution order)
+
+1. **Front A** — enumerate SNPE-HTP runtime flavors (fp16/16-bit fixed)
+   in QAIRT 2.51 (~15 min). If a 16-bit flavor exists: run the CURRENT
+   mixed INT16+clip DLC on device, 50 seed-7 frames → the accuracy cell
+   NOW, before any rewrite (baseline with real meaning). If none:
+   record SDK-blocked; accuracy then rides on Front C calibration alone.
+2. **Front C** — build the real-frame calibration + held-out benchmark
+   sets (~30–60 min including sourcing).
+3. **Tier-1 gate** — CumSum synthetic toolchain check (~10 min). FAIL →
+   STOP, report (Tier-2 is a separate review).
+4. **Tier-1** — chunked-cumsum Bi-WKV rewrite (`bi_wkv_cumsum.py`),
+   torch gate ≥ 0.999 vs current model on the 10-input script (~2–3 h).
+5. Re-export → onnxsim → op census (expect hundreds, not 23k) → convert
+   → all readers → **FP32 device run** (real benchmark frames): cosine
+   ≥ 0.99 + latency. Success < 50 ms; stretch 16–25. High-performance
+   power profile on ALL device runs from here on.
+6. Quantize the CUMSUM graph with REAL-frame calibration (all-INT16 +
+   mask clip, re-verified on the new encoding dump) → device run on the
+   best flavor from Front A → accuracy gate ≥ 0.98 + latency + size.
+7. If accuracy < 0.98 after all composable fixes: SQNR-guided per-tensor
+   widening (one iteration, `sqnr_profile.py` ranking) — bounded to one
+   iteration before review.
+8. **Final table** (doc 10): FP32/naive/mixed × current/cumsum graphs —
+   ops, latency mean/p50/p99, cosine (noise + real frames), sizes.
+   README status; deck numbers updated from THIS table only.
+
+## Why this composes
+
+cumsum: latency −~10× and structurally less error compounding;
+real-frame calibration: honest encodings (accuracy up); 16-bit flavor:
+WKV headroom (accuracy up); HTP high-performance profile: extra
+latency headroom. No lever trades accuracy against latency.
+
+## Cost rules
+
+Steps 1–3 are the budget-critical checks (≈ 1 hour combined) — run them
+FIRST; any failure there redirects cheaply. Steps 4–6 are the main
+build. STOP with verbatim errors on any 20-minute block. Tier-3 custom
+op remains Semester-2 scope. No new graph surgery beyond the specified
+rewrites without review.
