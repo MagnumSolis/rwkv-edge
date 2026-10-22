@@ -1214,3 +1214,112 @@ deliverable latency 16–25 ms/frame; device cosine ≥ 0.98 vs host FP32.
 
 20-minute block → STOP with verbatim error. Track 2c step 3 is the
 highest-value cell of the entire remaining plan — protect budget for it.
+
+---
+
+# Track 2c — SNPE on-device HTP route (Oct 22 night, fourth review decision): BREAKTHROUGH — real-model NPU execution working for FP32 AND quantized; the INT8 collapse is CONFIRMED on silicon; latency ~0.5 s/frame (gate miss, cause identified)
+
+## SNPE stack located and deployed
+
+`$QAIRT_SDK_ROOT/bin/aarch64-android/snpe-net-run`,
+`lib/aarch64-android/{libSNPE.so, libSnpeHtpV81Stub.so,
+libSnpeHtpPrepare.so}`, and
+`lib/hexagon-v81/unsigned/{libSnpeHtpV81Skel.so, libsnpehtpv81.cat}`
+pushed to `/data/local/tmp/qnn/snpe/`. Run pattern:
+
+```bash
+cd /data/local/tmp/qnn/snpe && \
+export LD_LIBRARY_PATH=/data/local/tmp/qnn/snpe && \
+export ADSP_LIBRARY_PATH="/data/local/tmp/qnn/snpe;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp" && \
+./snpe-net-run --container <model>.dlc --use_dsp --input_list <list>   # SNPE list: absolute paths, no header
+```
+
+## Step 1 — matq18-INT8 (the 1-MatMul repro): RUNS AND CORRECT
+
+`Successfully executed graph matq18`; output cosine vs ORT FP32
+**0.99998**. **The QNN context-binary route (qnn-net-run +
+--retrieve_context) was the broken piece for quantized graphs; SNPE's
+DSP runtime executes the SAME quantized DLC correctly on the same
+device, skel family, and cDSP.**
+
+## Step 2 — the REAL quantized model on the NPU: executes 50/50; the collapse is REAL
+
+50 seed-7 frames, both quantized DLCs, `--use_dsp`:
+
+| DLC | Device result | Device cosine vs host FP32 |
+|---|---|---|
+| naive INT8 (per-tensor) | 50/50 executed | **0.282585 (min 0.1898)** — COLLAPSED |
+| mixed INT16+clip | 50/50 executed | **0.316385 (min 0.2404)** — COLLAPSED |
+
+Control: mul18-INT8 (100-op elementwise chain) on device = cosine
+**0.99998** vs ORT FP32 → the SNPE quantized path is faithful on
+shallow chains; the real-model collapse is **genuine depth/recurrence
+numerics, not a runtime artifact**.
+
+**This is the project's core thesis confirmed on real silicon:**
+uniform INT8 PTQ collapses the RWKV recurrent state on the NPU
+(0.283 ≈ the ORT collapse class of 0.26). The earlier host-CPU cosines
+of 0.994/0.995 are confirmed artifacts of dequantized-float execution
+(doc 10 Q3's caveat, now proven): host quantized-DLC numbers do NOT
+predict NPU behavior.
+
+**Mixed-INT16 caveat:** `--use_dsp` is the `dsp_fixed8_tf` flavor
+("8bit fixed point Tensorflow style"). The INT16-activation model
+collapses almost identically to naive INT8 (0.316 vs 0.283) —
+consistent with the runtime squashing 16-bit encodings to 8-bit. On
+THIS route the INT16-mixed result is INCONCLUSIVE for the
+mixed-precision thesis; a 16-bit-capable runtime flavor (or the fixed
+QNN route) is needed to test INT16 on the NPU.
+
+## Step 3 — FP32 real model on the NPU: RUNS AND ACCURATE (no Where rewrite needed)
+
+`vrwkv_tiny_static_fp32.dlc` via SNPE `--use_dsp`: 50/50 executed,
+device cosine vs host FP32 **0.999993 (min 0.999981)**. The ENTIRE
+graph — all 3,324 Where, 2,472 Gather, the rewritten Slice/Concat
+chains, LayerNorms — executes correctly on the Hexagon NPU at float.
+**Track 1b (Where→arithmetic rewrite) is MOOT**: its purpose was to
+unblock the QNN FP32 compile for the FP32 device row, and the SNPE
+route delivers that row with zero graph surgery. Not executed.
+
+## Latency (50 frames, SNPE AVG_TOTAL_INFERENCE_TIME; default perf profile)
+
+| Variant | mean | p50 | p99 |
+|---|---|---|---|
+| naive INT8 | **476.9 ms** | 477.1 ms | 494.9 ms |
+| mixed INT16+clip | **526.9 ms** | 527.0 ms | 533.9 ms |
+| FP32 | **521.0 ms** | 519.5 ms | 539.2 ms |
+
+Wall-clock: clip 66.1 s, naive 63.9 s for 50 frames (incl. DLC load +
+per-frame file I/O). **Latency gate 16–25 ms: MISSED by ~20×.**
+Cause identified from the diag per-layer data: NO layer exceeds 0.1%
+of runtime — the 23,007 tiny layers average ~7.7k diag units (~21 µs)
+each; the graph is per-op launch/overhead-bound, exactly the predicted
+cost of unrolling the WKV into ~25k primitive ops. Quantization does
+not help latency here (INT8 477 vs FP32 521 ms — only 9%): the
+bottleneck is op count, not arithmetic. The path to the 16–25 ms gate
+is op fusion (SNPE converter fusion passes / a fused WKV custom op),
+not precision.
+
+## Status of the deliverable gates (measured on silicon, finally)
+
+| Gate | Result |
+|---|---|
+| Real-model NPU execution | **ACHIEVED** (SNPE-HTP route; FP32 + both quantized variants) |
+| Device cosine ≥ 0.98 vs FP32 | **FAIL for both quantized variants** (0.283 / 0.316) — the collapse is real; FP32 row = 0.999993 |
+| Latency 16–25 ms/frame | **MISS** (~0.5 s/frame; cause = per-op overhead of the unrolled graph) |
+| ~75% memory reduction | quantized DLC 20.9 MB / 25.7 MB vs FP32 DLC 52.4 MB = −60% / −51% (unchanged) |
+
+## STOP — review requested on the two open fronts
+
+1. **Accuracy:** the on-silicon INT8 collapse (0.283) now matches the
+   ORT prediction. The mixed-INT16 mitigation could NOT be evaluated on
+   the NPU (8-bit runtime flavor). Options: find a 16-bit-capable
+   SNPE/QNN runtime flavor, or fix the QNN context route (the matq18
+   repro package stands), or re-scope the accuracy target (the FP32 NPU
+   row at 0.999993 is deployable as-is if the product can live with
+   52 MB FP32 + 521 ms/frame).
+2. **Latency:** ~20× over budget, cause proven to be op-count overhead.
+   Next candidates: SNPE converter fusion options (--onnx... fusion
+   flags / HTA?), a fused WKV op (the SDK's word_rnn example), or
+   accepting the un-optimized academic-phase number and documenting the
+   fusion roadmap for Semester 2.

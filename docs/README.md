@@ -21,6 +21,28 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **BREAKTHROUGH — SNPE on-device HTP route works (Oct 22 night, doc 10
+  §Track 2c): real-model NPU execution achieved for FP32 AND
+  quantized.** snpe-net-run + libSNPE + libSnpeHtpV81 stub/skel +
+  libsnpehtpv81.cat deployed to /data/local/tmp/qnn/snpe/; matq18-INT8
+  (the 1-MatMul repro that crashed the cDSP via qnn-net-run) RUNS
+  correctly via SNPE --use_dsp (cosine 0.99998) → the QNN
+  context-binary route was the broken piece. On the NPU, 50 seed-7
+  frames: naive INT8 executes but **collapses (cosine 0.283 vs host
+  FP32) — the project's core thesis CONFIRMED ON SILICON** (matches the
+  ORT 0.26 class; host-CPU 0.994 numbers proven to be dequantized-float
+  artifacts; mul18-INT8 control = 0.99998 rules out a runtime bug).
+  Mixed INT16+clip also collapses (0.316) but under the 8-bit
+  dsp_fixed8_tf flavor → INCONCLUSIVE for INT16, needs a 16-bit
+  flavor. FP32 real model on NPU: cosine 0.999993 — the whole graph
+  (Wheres/Gathers/Slice+Concat) runs at float, making the Where
+  rewrite (Track 1b) MOOT. Latency (SNPE AVG_TOTAL_INFERENCE_TIME,
+  50 frames): naive 476.9 / mixed 526.9 / FP32 521.0 ms per frame —
+  16–25 ms gate MISSED ~20×; per-layer diag shows NO layer above 0.1%
+  (23,007 ops × ~21 µs) — the unrolled graph is per-op
+  overhead-bound; fusion is the path, not precision. Review requested
+  on: INT16-capable runtime flavor (accuracy) and op fusion (latency).
+
 - **Track 1/2 endpoints reached (Oct 23, doc 10 §Track-1/Track-2 endpoints):**
   GatherElements→Gather rewrite (two families: one-hot MatMul / Slice+Where)
   bit-exact + all readers, but the FP32 compile now fails on q::Select.exe
