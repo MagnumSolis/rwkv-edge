@@ -21,6 +21,26 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **ISOLATION RESULT (Oct 22 night, doc 10 §On-device synthetic
+  isolation): op-class conclusions OVERTURNED — the discriminator is
+  QUANTIZATION.** The mandated synthetic matrix ran through the full
+  pipeline to the device: ge18 (1-op GatherElements, model shapes,
+  INT8) FAILS silent err 1003; wh18/wh18b (100-op Where chains, INT8)
+  FAIL with cDSP crash; BUT the mul18 control (100 chained Muls +
+  MatMul) RUNS as FP32 and FAILS as INT8. Every model that has ever
+  executed on-device is FP32 (hello, ctrl18, mul18-FP32 — elementwise
+  chains included); every INT8/INT16-quantized model fails regardless
+  of op content. The Q6 "ScatterNd does not execute" conclusion
+  (scat18-INT8 vs ctrl18-FP32) was dtype-confounded and is now
+  UNSUPPORTED; the GatherElements/Where implications are equally
+  confounded. Quantized context binaries compile clean (v81/sm8845,
+  zero requant errors) but fail at RUNTIME on this stack. No rewrite
+  performed (GatherElements→Gather's premise is disproven as an
+  op-class claim). STOPPED for review; candidate directions in doc 10
+  (deploy-stack audit for the quantized path, quantized-MatMul-only
+  isolation, FP32 real-model route via the pre-approved
+  GatherElements→Gather rewrite).
+
 - **Post-rewrite Q6 FAILED again, silent class (Oct 23, doc 10 §Post-rewrite
   completion run):** re-quantize + accuracy ladder + compiles all PASS on
   the static graph (host cosines 0.9943 / 0.9951; v85/sm8845 gate lines;

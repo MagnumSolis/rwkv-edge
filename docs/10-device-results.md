@@ -857,3 +857,88 @@ env per doc 11 Q6 (input_list with `# tensor` header for qnn-net-run, raw
 
 20-minute block per synthetic → STOP with verbatim error. One synthetic
 pipeline (convert→quantize→compile→push→run) is well under that budget.
+
+---
+
+# On-device synthetic isolation (Oct 22 night, per the second-review decision): op-class conclusions OVERTURNED — the discriminator is QUANTIZATION, not op class
+
+Synthetics built by `1_mlee_quantization/synthetic_isolation.py`
+(artifacts `~/qnn/iso/`), each through the FULL pipeline: snpe-onnx-to-dlc
+→ qairt-quantizer (naive INT8 per-tensor, `--bias_bitwidth 32
+--target_backend HTP`, 8 gaussian calib frames) → qnn-context-binary-
+generator (v81/sm8845 gate lines verified in every compile log) → push →
+qnn-net-run (OnePlus 15R, serial 3C167P001DX00000, deploy dir
+/data/local/tmp/qnn, `# tensor` input lists, ADSP_LIBRARY_PATH set).
+Model-faithful shapes: ge18's GatherElements copies the model's WKV
+usage exactly (data [1,32,7,192], static int64 indices [1,32,1,192]
+axis=2 → [1,32,1,192]); wh18/wh18b use the model's Where pattern
+(static bool cond, dynamic X, zeros false-branch).
+
+## Isolation matrix
+
+| Model | Ops | Dtype | Device result |
+|---|---|---|---|
+| hello (control) | MatMul | FP32 | **RUNS** (same session, same batch) |
+| ctrl18 (Q6 control) | MatMul | FP32 | RUNS |
+| **mul18-FP32** | 100 Mul + MatMul | FP32 | **RUNS** — `Finished Executing Graphs`, Result_0 produced |
+| **mul18-INT8** | 100 Mul + MatMul | INT8 | **FAILS** — `Graph Execution failure` |
+| ge18 | GatherElements + Reshape + MatMul | INT8 | **FAILS** — silent: `skelExecute call failed with err 1003`, `Graph ge18 failed in execution with err 1003` |
+| wh18 | 100 Where + MatMul | INT8 | **FAILS** — cDSP crash (`Process on cDSP0 CRASHED ... qurt_exit()`) + err 1003 |
+| wh18b (non-degenerate) | 100 Where + MatMul | INT8 | **FAILS** — same crash + err 1003 |
+| scat18 (Q6) | ScatterND + MatMul | INT8 | FAILS |
+| vrwkv static (mixed+clip) | full model | INT16/INT8 | FAILS — silent err 1003 |
+
+wh18's first build degenerated to all-zero activations after 2 ops
+(complementary cond patterns × zeros); wh18b fixed that (verified
+non-zero end-to-end in ORT) and STILL fails — the zero-range-encoding
+artifact hypothesis is excluded.
+
+## The confound: no quantized binary has EVER executed on this device
+
+The mul18 differential is decisive: the SAME graph (100 chained elementwise
+ops + MatMul, tiny [1,16] tensors) RUNS as FP32 and FAILS as INT8. Across
+the whole project, every model that has ever executed on-device is FP32
+(hello, ctrl18, mul18-FP32 — MatMul AND elementwise chains); every
+INT8/INT16-quantized model fails, regardless of op content:
+
+- The Q6 conclusion "ScatterNd does not execute on the HTP v81 skel" was
+  drawn from scat18-INT8 vs ctrl18-FP32 — a comparison confounded by
+  dtype. It is now UNSUPPORTED.
+- The GatherElements implication (ge18) and the Where implication
+  (wh18/wh18b) are equally confounded: a pure Mul chain fails the same
+  way when quantized.
+- The static-rewrite (ScatterND removal) is still valid work — it fixed
+  the real FP32 DLC deserialize bug and unblocked the toolchain — but it
+  did not and could not fix the device failure: the failure follows the
+  quantized dtype, not the op classes.
+
+Both compile cleanly (v81/sm8845 lines, zero requant errors for the clip
+class), so this is a RUNTIME failure of quantized context binaries on
+this stack. Mixed runtime signatures (silent err 1003 for ge18/real-clip
+vs cDSP qurt_exit crash for wh18/wh18b) suggest the skel aborts at
+different points while loading/executing quantized graphs.
+
+## STOP per the decision tree (escalate to review)
+
+Per the instruction matrix: Where failed → STOP; and the control failing
+means neither op class can be honestly implicated. No rewrite was
+performed (GatherElements→Gather was pre-approved but its premise —
+that GatherElements is the offender — is now disproven as an op-class
+claim). Candidate directions for the review (NOT executed):
+
+1. Deploy-stack audit for the quantized path: hello/ctrl18/mul18-FP32
+   all ran with the same pushed libs (qnn-net-run, libQnnSystem,
+   libQnnHtp, libQnnHtpV81Stub/Skel), so the FP32 path works; quantized
+   graphs may need an additional runtime component, a different backend
+   flag, or a newer skel for weight-format handling.
+2. A quantized hello-scale minimal model (MatMul-only, INT8) would
+   isolate "quantized execution broken at any size" vs "quantized +
+   elementwise".
+3. FP32 real-model route: with GatherElements→Gather (pre-approved
+   rewrite) the FP32 HTP compile should succeed (the only FP32 blocker
+   was GatherElements), and mul18-FP32 proves elementwise chains
+   execute at FP32 — an FP32 device latency datapoint may be reachable
+   even while the quantized path is under repair.
+4. The older QAIRT-release-notes check (dropped earlier for budget)
+   now has a concrete question to answer: HTP quantized-DLC runtime
+   requirements in 2.51.
