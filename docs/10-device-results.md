@@ -805,3 +805,55 @@ without review.
 | static mixed INT16+clip DLC | 25,660,696 B |
 | static naive INT8 HTP binary | 22,691,840 B |
 | static mixed+clip HTP binary | 56,635,392 B |
+
+---
+
+# Second rewrite review decision (Oct 23, repo review): isolate on-device FIRST, then rewrite only the proven offender
+
+## Decision
+
+**Do NOT rewrite GatherElements speculatively.** The runtime error (skelExecute
+err 1003) names no op; the implication is by elimination only. Before any
+graph surgery on the 312 GatherElements (or the 3,252 Where ops), run the
+cheap, decisive on-device synthetic isolation that proved the ScatterNd
+diagnosis:
+
+## Isolation protocol (mandatory, ~15 min, before any rewrite)
+
+1. **synthetic GatherElements model**: 1 GatherElements op (static indices,
+   same shapes/rank as the model's usage, e.g. [1,196,192] with an indices
+   constant) + 1 MatMul, converted → quantized INT8 per-tensor → HTP
+   compiled → device run. If it fails with the same signature →
+   GatherElements is the offender; if it runs → exonerated.
+2. **synthetic Where model**: ~3,300 Where ops chained (or a smaller chain
+   if the skel fails differently) + MatMul, same pipeline. Tests the
+   q::Select.exe warning class at runtime.
+3. **synthetic combined model** only if needed for interaction effects.
+4. Optionally also: a 1-op **Gather**-heavy synthetic (2,400 Gathers) — the
+   static rewrite added Slice/Concat; those are also worth one smoke test
+   if (1) and (2) both run clean, since the rewritten graph differs from
+   the pre-rewrite graph in exactly {Slice+Concat added, ScatterNd removed}.
+
+Controls: hello and ctrl18 must still run (stack sanity). Deploy format and
+env per doc 11 Q6 (input_list with `# tensor` header for qnn-net-run, raw
+602,112 B inputs, ADSP_LIBRARY_PATH set).
+
+## Then, per outcome
+
+- **GatherElements implicated** → APPROVED in advance: rewrite
+  GatherElements→Gather (static indices make them Gather-equivalent;
+  same math-preserving class, same bit-exact + all-readers gate as the
+  ScatterND rewrite). Gate (d) FP32 compile is WAIVED (prior decision).
+- **Where implicated** → new review required (Where is 3,252 ops and
+  semantically load-bearing in the WKV masks; rewrite options are less
+  trivial — e.g. arithmetic mask elimination). Do NOT touch without
+  review.
+- **Both run clean** → the failure is an interaction or a different op
+  class entirely; capture profiling logs, escalate to review with the
+  isolation matrix.
+- Whatever runs: record the full matrix in doc 10.
+
+## Cost rules unchanged
+
+20-minute block per synthetic → STOP with verbatim error. One synthetic
+pipeline (convert→quantize→compile→push→run) is well under that budget.

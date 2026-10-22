@@ -21,6 +21,18 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Post-rewrite Q6 FAILED again, silent class (Oct 23, doc 10 §Post-rewrite
+  completion run):** re-quantize + accuracy ladder + compiles all PASS on
+  the static graph (host cosines 0.9943 / 0.9951; v85/sm8845 gate lines;
+  clip binary compiles with zero requant errors), but the device run fails
+  at first execute (skelExecute err 1003, no cDSP crash, no Result_0) on
+  the ScatterNd-FREE graph. GatherElements implicated by elimination only.
+  **Decision: on-device synthetic isolation FIRST** (1-op GatherElements,
+  Where-chain, and Slice/Concat controls) before any second rewrite —
+  then rewrite only the proven offender (GatherElements→Gather
+  pre-approved if implicated; Where needs a new review). Doc 10 §Second
+  rewrite review decision.
+
 - **Post-rewrite completion run DONE, Q6 device run FAILED (Oct 22 PM,
   doc 10 §Post-rewrite completion run):** re-quantize from the static
   dump PASS (clip re-verified: 22,823 INT16 activations, zero extreme
