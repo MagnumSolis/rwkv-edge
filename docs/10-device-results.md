@@ -489,3 +489,82 @@ contract).
 | mixed INT16+clip HTP binary | 59,625,472 B | +13.9% (int16 act buffers) |
 | ONNX sim / sim_clean | 46,101,884 / 46,093,571 B | — |
 | original ONNX + .data | ~141.7 MB | −82% to the naive DLC |
+
+---
+
+# Review decision (Oct 22 night, repo-side): option (a) APPROVED — static Q-shift rewrite, plus (b) as a parallel check
+
+## Reasoning
+
+- **(a) is the right engineering move.** The Q-shift roll is a *static
+  permutation*: for a fixed shift s over the 196-patch axis, the output is
+  `x[:, perm_s, :]` with `perm_s` a constant index tensor computable once.
+  ScatterNd is only one possible implementation of a permutation — and it
+  is now PROVEN un-executable on the HTP v81 runtime (synthetic 1-op
+  isolation). A **Gather with constant indices** (or Slice+Concat) computes
+  the identical permutation with ops the HTP demonstrably runs (2,436
+  Gather ops already compile clean in our DLC). This is the same class of
+  fix as the approved no-op-ScatterND removal: math-preserving graph
+  surgery to route around a proven toolchain limitation, gated on
+  bit-exactness.
+- **(b) check a newer QAIRT** is worth 15 minutes in parallel (release
+  notes / HTP OpDef supplement for ScatterNd support) but must not block
+  (a): SDK upgrades risk re-breaking the working parts, and the rewrite is
+  needed anyway if ScatterNd remains unsupported in the field SDK.
+- **(c) QairtGpu is rejected** for the deliverable — it cannot meet the
+  NPU latency contract; at most a fallback comparison row in the report.
+
+## Remediation spec — Q-shift static rewrite
+
+For each of the 192 remaining ScatterNd ops (the non-empty rolls of the
+Q-shift, 16 per block × 12 blocks):
+1. Identify the roll: `ScatterNd(data, indices_const, updates)` where the
+   permutation is static. Compute the equivalent as **Gather(data_axis,
+   const_index_tensor)** on the rolled axis (single op, constant indices
+   initializer). If Gather-with-constant-indices hits any converter/HTP
+   friction, fall back to **Slice+Concat** (two static slices
+   concatenated in swapped order) — both are primitive HTP ops.
+2. Perform the rewrite at the ONNX level with a script (pattern-match the
+   Slice→ScatterNd chains in `vrwkv_tiny_sim_clean.onnx`), then onnxsim.
+3. Emit `vrwkv_tiny_static.onnx`.
+
+**Rewrite gate (all mandatory, same rigor as the approved fix):**
+1. `vrwkv_tiny_static.onnx` vs `vrwkv_tiny_sim_clean.onnx`: bit-exact
+   (max abs diff 0.0 or cosine ≥ 0.99999) on the same 10-input gate
+   script (`~/qnn/gate/fix_gate_cosine.py`).
+2. ScatterNd count in the rewritten ONNX = **0**. Op counts recorded.
+3. Convert → DLC: all readers OK (`qairt-quantizer`, `snpe-net-run`,
+   `snpe-dlc-info`).
+4. **FP32 HTP compile must now succeed** (the ScatterNd.tcm failure is
+   expected to disappear) — v81/sm8845 gate lines, zero requant errors.
+
+## Post-rewrite execution (finishes the deliverable)
+
+1. Regenerate the encoding dump from the NEW DLC; rebuild the overrides
+   (tensor names change with the rewrite): all-INT16 activations + INT8
+   weights + the mask-encoding clip (−1e4 / exp-clip, re-verified on the
+   new dump).
+2. Re-run the accuracy ladder on host (naive INT8, mixed INT16) —
+   confirm ≥ 0.98 holds on the rewritten graph.
+3. HTP compile all three variants (FP32 / naive INT8 / mixed+clip):
+   v81/sm8845 lines, zero compile errors, record binary sizes.
+4. **Q6 device run** (the real gates): hello-style success, then 50
+   seed-7 frames, `--profiling_level detailed`. **Latency gate 16–25
+   ms/frame**; pull device outputs → device cosine vs host FP32.
+5. **Q7 report**: Pareto frontier (FP32 / naive INT8 / mixed), latency
+   table mean/p50/p99, size table, the ORT-vs-QNN collapse comparison
+   (0.26 vs 0.9943 host — the ORT collapse was QDQ-round-trip-specific,
+   a major finding for the report), toolchain findings (zero-dim
+   deserializer bug, ScatterNd-on-HTP gap, FP16 finalizer limitation,
+   −1e38 requant scales), all in doc 10 + README + report for Prof. Vyas.
+
+## Standing notes for the final report
+
+- The all-INT16+clip HTP binary (59.6 MB) is LARGER than the FP32 DLC
+  (52.3 MB) — int16 activation buffers dominate; report it honestly and
+  note the size metric that meets the ~75% goal is the quantized DLC
+  (20.7–25.5 MB) vs FP32 DLC / vs ONNX+.data. If the binary size matters
+  for the product, a future iteration can narrow INT16 to the WKV chains
+  once FP16 support lands in a newer SDK.
+- Host-CPU quantized-DLC cosine is NOT authoritative INT8 behavior; the
+  device run is. All host numbers get re-validated on-device.
