@@ -52,6 +52,29 @@ ls -d ~/qnn/calib/*.bin | awk '{print $0" "$0}' > /dev/null  # placeholder: sing
 find ~/qnn/calib -name "*.bin" | sort > ~/qnn/calib_list.txt
 ```
 
+## Resume note (2026-10-22 PM — read before running Q2)
+
+Phases Q1 ran successfully (150 calib + 50 benchmark frames; caveat: both
+sets used seed 42, so regenerate the benchmark set with a different seed
+before the final numbers — e.g. --seed 7). Phase Q2 then hit the QNN DLC
+deserializer bug: the FP32 DLC cannot be read by ANY SDK tool. Root cause
+proven by bisect (details in docs/10 §"Phase Q2"): 24 no-op ScatterND
+branches from the Q-shift's empty rolls produce zero-extent tensors that
+the SDK serializer writes but its deserializer cannot repopulate.
+
+**APPROVED FIX (decision recorded in docs/10):** apply the staged
+zero-extent fix (remove the 24 no-op ScatterND branches / empty-roll
+tensors). Before proceeding, MUST pass the fix gate:
+1. Fixed ONNX vs vrwkv_tiny_sim.onnx outputs: cosine ≥ 0.99999 on ≥ 10
+   diverse inputs (onnxruntime).
+2. Re-converted DLC readable by qairt-quantizer, snpe-net-run (one host
+   frame), AND snpe-dlc-info (which must now work — use it to enumerate
+   tensor names for the Q4 overrides).
+3. Record before/after op counts + file size in docs/10.
+Then resume Q2 below with the FIXED dlc as --input_dlc, and regenerate
+input bins from the fixed ONNX only if its input name/shape changed
+(it should not).
+
 ## Phase Q2 — naive full-INT8 (the collapse data point, QNN flavor)
 
 Run FIRST regardless of accuracy, to reproduce the doc-8 collapse in the

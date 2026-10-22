@@ -17,6 +17,7 @@ be understood and rebuilt from scratch. Read in order.
 | 9 | [Laptop Runbook](09-laptop-runbook.md) | Exact commands for the QAIRT phase on your Ubuntu host: DLC conversion, per-node mixed-precision quantization (INT8 GEMMs + FP16 WKV), HTP compile (v81/sm8845), device benchmark |
 | 10 | [QNN Toolchain Results Log](10-device-results.md) | Live results from the laptop phase: measured numbers, toolchain discoveries (QAIRT 2.51 breaks + workarounds), gates |
 | 11 | [Execution Brief](11-execution-brief.md) | Self-contained phase-by-phase brief (Q1–Q7) for an agent executing the deployment on the laptop |
+| 12 | [Project Explainer](12-project-explainer.md) | Everything about the project from scratch: vision, RWKV math, toolchain, quantization thesis, all results and the current blocker — for a newcomer reading top-to-bottom |
 
 ## Status log (most recent first)
 
@@ -47,7 +48,14 @@ be understood and rebuilt from scratch. Read in order.
   QAIRT 2.51 toolchain discoveries: `snpe-dlc-info` crashes, the
   `snpe-dlc-quantize` wrapper is broken, `snpe-dlc-quant` has no overrides
   flag — use `qairt-quantizer` (details in doc 10).
-- **Next:** approve (or reject) the no-op-ScatterND elimination (doc 10
-  step 4), then resume doc-11 phases Q2–Q7 (naive INT8 collapse point →
-  mixed-precision cosine ≥ 0.98 gate → v81/sm8845 HTP compile → device
-  benchmark 16–25 ms/frame).
+- **Q2 BLOCKER ROOT-CAUSED + FIX APPROVED (Oct 22 PM):** every SDK tool
+  fails to deserialize the FP32 DLC. Proven by graph bisect: 24 no-op
+  ScatterND branches from the Q-shift's empty rolls emit zero-extent
+  tensors the SDK serializer/reader cannot round-trip (one cut even
+  SIGFPE'd the converter). A minimal repair (24 ScatterND→Identity
+  rewires + onnxsim, `vrwkv_tiny_sim_clean.onnx`) is ORT-verified
+  bit-exact vs the original (cosine 1.0000001). Fix APPROVED with a
+  mandatory equivalence + all-readers gate (doc 10 §Decision).
+- **Next:** apply the fix gate → resume doc-11 phases Q2–Q7 (naive INT8
+  collapse point → mixed-precision cosine ≥ 0.98 gate → v81/sm8845 HTP
+  compile → device benchmark 16–25 ms/frame).

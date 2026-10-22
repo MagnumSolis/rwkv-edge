@@ -1,8 +1,8 @@
 # 10. QNN Toolchain Results Log (laptop "wheel-of-fortune", QAIRT 2.51)
 
-Running log of the doc 9 laptop phase. Every measured number and every
-toolchain surprise goes here verbatim-summarized. All commands were run on
-the Ubuntu host in the `qnn` conda env with
+Running log of the doc 9 / doc 11 laptop phase. Every measured number and
+every toolchain surprise goes here verbatim-summarized. All commands were
+run on the Ubuntu host in the `qnn` conda env with
 `QAIRT_SDK_ROOT=~/qnn/qairt/2.51.0.260929`.
 
 ## Step 0 — environment sanity (2026-10-22)
@@ -30,9 +30,8 @@ the Ubuntu host in the `qnn` conda env with
 
 Key insight: compute density ~1 FLOP/Byte is extremely low — quantitative
 confirmation that the WKV recurrence is **memory-bound** (docs 2, 3). This
-predicts the HTP DDR-bandwidth summary (step 4) will be the number to watch
-for latency, and that weight-only compression alone cannot fix the memory
-traffic of the WKV chain.
+predicts the HTP DDR-bandwidth summary (phase Q5) will be the number to
+watch for latency.
 
 ## Step 2 — ONNX → DLC FP32 (2026-10-22)
 
@@ -53,50 +52,41 @@ Total Params 5,898,432**. (The SDK's IR optimizer fused the elementwise WKV
 chains so its MAC count is the true GEMM cost, far below onnxsim's
 elementwise-inclusive 1.2G.)
 
-Warnings observed — all benign, do NOT chase:
+Warnings observed — all benign:
 - `WARNING_OP_VERSION_NOT_SUPPORTED: ScatterND ... expected [11,13,16] got [18]`
-  (~216 occurrences — one per block's Q-shift scatter). Conversion succeeded.
+  (~216 occurrences — one per block's Q-shift scatter).
 - `WARNING_OP_VERSION_NOT_SUPPORTED: Clip ... expected [1,6,11,12] got [13]`
   (12 — one per block).
 - `INFO_STATIC_RESHAPE` lines: converter converting dynamic slices to static
   (0,1,14,14) — 24 slices = 12 blocks × 2 Q-shifts, dims check out
   (224/16 = 14).
 
-Watch-point for HTP compile: ScatterND is not a native HTP op. If step 4
-fails on it, capture the exact error before touching anything.
+## Toolchain discoveries (QAIRT 2.51, supersedes doc 9 §3)
 
-## Toolchain discoveries (QAIRT 2.51-specific, supersedes doc 9 §3)
+1. **`snpe-dlc-info` crashes** (`AttributeError: 'NoneType' ... get_ops` in
+   `snpe_dlc_utils.py:1132`). ~~Initially judged "SDK pretty-printer bug,
+   not a model problem"~~ — **CORRECTION (Oct 22 PM): this is the same DLC
+   deserializer failure as below.** The DLC was never readable by any SDK
+   tool.
+2. **`snpe-dlc-quantize` wrapper is broken**: bash getopt error at line
+   224, then `snpe-dlc-quant: command not found`. Use `snpe-dlc-quant`
+   (bin dir on PATH) or `qairt-quantizer`.
+3. **`snpe-dlc-quant` has NO `--quantize_overrides` flag.** Overrides in
+   2.51 go through the encodings-JSON route (`qairt-quantizer
+   --dump_encoding_json`, or embedded at conversion via the converter's
+   `--quantization_overrides` knob).
+4. **`qairt-quantizer` is the modern entry point**; useful extras:
+   `--act_quantizer_calibration` (min-max/sqnr/entropy/mse/percentile),
+   `--bias_bitwidth 32`, `--use_per_row_quantization`, `--float_bitwidth`,
+   `--target_backend` / `--target_soc_model`.
+5. DLC stores weights packed: FP32 DLC is 28 MB vs ~136 MB ONNX+.data.
+   Size gate reported against BOTH baselines.
+6. **The context-binary-generator's trailing "Cache binary for SM8845
+   copied to..." line is misleading** — it prints even when graph compose
+   failed and the output dir is empty. Always grep for ERROR lines, not
+   success lines.
 
-1. **`snpe-dlc-info` is broken in 2.51**: crashes with
-   `AttributeError: 'NoneType' object has no attribute 'get_ops'` inside
-   `qti/aisw/dlc_utils/snpe_dlc_utils.py:1132`. Not a model problem — all
-   other tools read the DLC fine. Workaround: use
-   `qairt-quantizer --dump_encoding_json` to enumerate tensor names.
-2. **`snpe-dlc-quantize` (wrapper) is broken**: bash getopt error at line
-   224 on any argument, then `snpe-dlc-quant: command not found`. Use either
-   the underlying `snpe-dlc-quant` (bin dir on PATH) or `qairt-quantizer`.
-3. **`snpe-dlc-quant` has NO `--quantize_overrides` flag** (help exhausted;
-   flag does not exist in 2.51's legacy tool). Doc 9's command sketch is
-   based on older SNPE.
-4. **`qairt-quantizer` is the modern entry point** and reads quantization
-   overrides *embedded in the DLC* (has `--ignore_quantization_overrides`,
-   implying they come from the converter). The converter
-   `snpe-onnx-to-dlc` has a `quantization_overrides=` knob (seen in the
-   DLC metadata record). Therefore the v2.51 mixed-precision flow is:
-   - (a) convert with `--quantization_overrides overrides.json`, or
-   - (b) quantize with `qairt-quantizer --dump_encoding_json` to get the
-     full per-tensor encoding JSON, edit WKV tensors to
-     `dtype=float/bitwidth=16`, and re-feed. Exact accepted schema to be
-     confirmed from the converter's `--quantization_overrides` help text.
-5. `qairt-quantizer` extras useful to us: `--act_quantizer_calibration`
-     (min-max/sqnr/entropy/mse/percentile — SQNR calibration is native),
-     `--bias_bitwidth 32`, `--use_per_row_quantization`,
-     `--float_bitwidth 16` (global FP16 fallback option),
-     `--target_backend` / `--target_soc_model`.
-6. DLC stores weights packed: FP32 DLC is already 28 MB vs the ~136 MB
-   ONNX(.onnx+.data). The size gate (f) should be evaluated as
-   quantized-DLC vs 28 MB FP32 DLC AND vs the ~110–136 MB ONNX artifact,
-   both reported.
+## Phase Q1 — calibration data (2026-10-22): DONE
 
 ## Step 3 — Phase Q1: calibration + benchmark frames (2026-10-22)
 
@@ -229,3 +219,33 @@ before Q2–Q7 are run on the cleaned graph.
 - Mixed-precision (INT8 GEMMs + FP16 WKV), cosine ≥ 0.98 gate.
 - HTP compile: verify `v81` + `soc sm8845` in the log.
 - Device benchmark: 50 frames, detailed profiling, 16–25 ms target.
+
+### Decision (Oct 22 PM, repo-side review): APPROVED — apply the staged graph fix
+
+Removing the 24 no-op ScatterND branches changes no math (scatter of an
+empty update set is identity; Q-shift output equals its `data` input when
+the roll count is zero). This is a validated no-op removal to route
+around a proven SDK bug — not a silent model modification — and is fully
+documented here. The minimal-repair proof above (bit-exact vs ORT over 5
+frames, cosine 1.0000001) already satisfies fix-gate criterion 1 in
+spirit; re-verify on ≥10 diverse inputs for the record.
+
+**Fix gate (mandatory before continuing):**
+1. Fixed ONNX vs `vrwkv_tiny_sim.onnx`: cosine ≥ 0.99999 on ≥ 10 diverse
+   inputs (onnxruntime).
+2. Re-converted DLC readable by ALL readers: `qairt-quantizer`,
+   `snpe-net-run` (one host CPU frame), `snpe-dlc-info` (which must now
+   work — it doubles as our tensor-name enumerator for the Q4 overrides).
+3. Record before/after op counts + file sizes here.
+
+## Next steps
+
+1. Apply fix gate → re-convert FP32 DLC (`vrwkv_tiny_sim_clean.onnx`) →
+   verify all readers.
+2. Resume doc 11 phases Q2–Q7 unchanged (naive INT8 collapse point →
+   mixed-precision cosine ≥ 0.98 → v81/sm8845 HTP compile → device
+   benchmark → report). Use the fixed ONNX/DLC as the base everywhere.
+3. Regenerate the 50 benchmark frames with a different seed (or real
+   frames) before final numbers (Q1 shared-seed caveat).
+4. Keep the SDK bug evidence (SIGFPE + zero-extent deserializer failure)
+   for the Prof. Vyas report — a legitimate toolchain-maturity finding.
