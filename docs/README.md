@@ -21,6 +21,22 @@ be understood and rebuilt from scratch. Read in order.
 
 ## Status log (most recent first)
 
+- **Post-rewrite completion run DONE, Q6 device run FAILED (Oct 22 PM,
+  doc 10 §Post-rewrite completion run):** re-quantize from the static
+  dump PASS (clip re-verified: 22,823 INT16 activations, zero extreme
+  scales); host accuracy ladder PASS (naive INT8 0.994256, mixed INT16
+  +clip 0.995138, both ≥ 0.98); quantized HTP compiles PASS with
+  v81/sm8845 gate lines (naive 22.7 MB binary, 4,080 intrinsic requant
+  errors; clip 56.6 MB binary, ZERO requant errors). Device run
+  (OnePlus 15R, hello smoke PASS first) then FAILED on the
+  ScatterNd-free graph: `skelExecute call failed with err 1003`,
+  Error 0x27, no cDSP crash — the SAME silent signature as the old
+  ScatterNd-era clip binary, at frame 0, no outputs. Runtime implicates
+  (by elimination — no op-level diagnostics) GatherElements; Where/
+  `q::Select.exe` is a secondary suspect. Latency gate unmeasurable,
+  device cosines unobtainable. **STOPPED for the second rewrite review**
+  (GatherElements→Gather candidate; Where ops scope decision).
+
 - **Static Q-shift rewrite DONE (Oct 23, doc 10 §Static-rewrite run):**
   192 ScatterND → Slice+Concat, gate (a)–(c) PASSED (bit-exact, all
   readers); FP32 compile's ScatterNd.tcm error GONE. New FP32-path-only
