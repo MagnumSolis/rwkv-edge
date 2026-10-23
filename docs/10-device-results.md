@@ -1731,3 +1731,26 @@ Step 7 (SQNR widening iteration) NOT required — the gate passed without it.
    feed -inf-range sentinels into exp on this target (finite -30 pad instead).
 4. Remaining latency headroom is op-count fusion (q-shift Slice/Transpose chains) and
    the Tier-2/Tier-3 fused-WKV work — Semester 2 scope per the standing decisions.
+
+## Some extra things
+## Oct 23, 2026 — Explainer session: dispatch-bound diagnosis consolidated, quantization role redefined
+
+- **Dispatch-bound framing locked:** 64.5 ms = 2,288 ops × ~21 µs/op ≈ 48 ms dispatch
+  toll + compute. The model is waitering-bound, not cooking-bound. Cure = fusion, not
+  precision reduction.
+- **Quantization role redefined (Pareto framing):** mixed INT8/INT16 owns the MEMORY
+  deliverable (7.78 MB, −85%, cosine 0.9968), NOT latency (1.8× slower on QAIRT 2.51,
+  no 16-bit HTP flavor). FP32 = speed-optimal profile; quantized = memory-optimal
+  profile. Same model, two deployment points. Re-benchmark both flavors after fusion.
+- **Fusion mechanics agreed (ties to Tier-2 spec):** Q-shift chains ≈ 900 ops of pure
+  data movement ≈ 19 ms of toll. Option A = flattened single-Gather (index table).
+  Option B = exact weight fold, W_folded = W_shifted + (1−μ)·W, zero runtime ops.
+  Fusion of linear ops is algebraically exact: G0–G7 are correctness gates, not
+  accuracy gates. Expected landing zone after Q-shift fusion alone: mid-40s ms;
+  WKV primitive chains are the next fusion target for the 16–25 ms gate.
+- **Always-on rationale (product):** threat is continuous + trajectory math needs
+  dense consecutive frames + verdict must exist at capture time. Keep session-continuous
+  (KYC) vs truly always-on (dashcam/elder-care) as separate pitch claims.
+- Full say-aloud explainers (VRWKV note-passing, HOFAR generation→verification
+  inversion, GPU/heterogeneous reasoning, 60-sec elevator version) saved to the
+  project Knowledge topic, Oct 23, 2026.
