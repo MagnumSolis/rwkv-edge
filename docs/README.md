@@ -21,8 +21,16 @@ be understood and rebuilt from scratch. Read in order.
 | 13 | [Decision Index](13-decision-index.md) | Every review decision, approval, waiver, and retraction with reasoning — the project's governance record |
 | 14 | [Final Results & Findings](14-final-results.md) | THE compiled Semester-1 report: full results table, thesis arc, latency finding, toolchain findings, gate scorecard, S2 roadmap |
 | 15 | [S2 Roadmap & Handoff](15-semester2-roadmap-and-handoff.md) | Semester-2 technical roadmap, architecture strategy (RWKV-core + conv cascade), product/SK plan, publication/patent posture, talk tracks, and session handoff rules |
+| 16 | [Teammate Handoff](16-teammate-handoff.md) | START HERE if you are a new teammate/agent: full zero-context handoff — environment, artifact locations, known toolchain bugs + workarounds, S2 plan, working protocol, first-session checklist |
 
 ## Status log (most recent first)
+
+- **TEAMMATE HANDOFF DOC (Oct 23, doc 16):** zero-context handoff for a
+  new developer+agent pair: project summary, repo/env/artifact map,
+  the 10 known toolchain bugs WITH workarounds (do not re-debug), the
+  S2 plan with priorities, the gating/STOP protocol, and a first-session
+  checklist (smoke-test the 64.5 ms baseline, then start Q-shift
+  fusion). **New agents: read doc 16 first.**
 
 - **SEMESTER-1 CLOSED — HANDOFF DOC (Oct 23, doc 15):** compiled the full
   S2 roadmap (Q-shift fusion → ~25 ms; HOFAR + rPPG + fusion classifier;
