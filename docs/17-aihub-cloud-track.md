@@ -21,7 +21,7 @@ stronger MLEE report, and the route difference directly tests the main open ques
 | 0 | Environment: WSL2 + Claude Code + conda env + AI Hub token | DONE: Gate E0 PASS (2026-10-24): imports OK, 5 Hexagon v81 devices; target = Samsung Galaxy S26 (L4) |
 | 1 | Rebuild the model chain locally (export → simplify → cleanup → gate) + real frames | DONE: **Gate G1 PASS** (2026-10-24): 2,288 nodes, G1b/G1c bit-exact, G1d min cos 0.99999997, frames built |
 | 2 | AI Hub FP32 baseline on a hosted v81 device (latency + device cosine) | DONE: **Gate G2 PASS** (2026-10-24): 2,462/2,462 layers on NPU, 4.76 ms (two runs within 0.3%), device cos mean 0.999995 / min 0.999981 |
-| 3 | Quantize on AI Hub: w8a8 (collapse control) and w8a16 (the decisive test) | TODO |
+| 3 | Quantize on AI Hub: w8a8 (collapse control) and w8a16 (the decisive test) | **STOPPED 2026-10-24**: Q-a quantized DLC fails HTP op validation at graph compose (converter-made `node_MatMul_2`: FLOAT_32 × UFIXED_8 input mix). Q-b not run. Waiting for Lakshit |
 | 4 | Decision D1: interpret, write up the finding | TODO |
 | 5 | Latency work: Q-shift fusion → re-run 2–3; then chunk-size tuning | TODO |
 | 6 | One confirmation run on Aditya's OnePlus 15R | TODO |
@@ -393,7 +393,18 @@ Notes:
 - Keep I/O float (no `--quantize_io`) so the inputs match the FP32 run.
 - Quantized runs must NOT pass default_graph_htp_precision=FLOAT16 (unset = quantized
   execution, per the AI Hub options table). That flag is for the Phase 2 FP32 model only.
-- Pass `--qairt_version 2.51` on every compile/inference job (Decision L6).
+- Pass `--qairt_version 2.51` on every compile/inference job (Decision L6). Exception forced by
+  the API: the ONNX→ONNX optimization compile (`--target_runtime onnx`) does not take
+  `--qairt_version` (the AI Hub docs list it only for `qnn_dlc` / `precompiled_qnn_onnx`
+  compiles and inference jobs), so its reported metadata is recorded instead.
+- Calibration: 200 real frames, kept for comparability with Aditya. AI Hub's quantize guide
+  recommends 500–1000 samples; a larger calibration set is a possible follow-up if Q-b is
+  borderline.
+- **Candidate follow-up "Q-c" (not run now): automated precision allocation** with AI Hub's
+  `--lite_mp` quantize option (beta: "assigning a higher precision to the layers most
+  sensitive to quantization"; sub-options `percentage=<n>;override_qtype=int16|fp16`, default
+  `percentage=10;override_qtype=int16`). It is the automated version of Aditya's "precision
+  allocation, not INT8-avoidance" thesis.
 - **Known risk:** on QAIRT 2.51 the QNN context route crashed on *every* quantized graph
   (doc 16 bug 1). AI Hub uses a different QAIRT version and pipeline. If Q-a/Q-b crash,
   run the differential control: a 1-MatMul INT8 synthetic (doc 10's "matq18") on the
@@ -411,6 +422,15 @@ NOT collapse, that is itself a finding: STOP and report before interpreting.
 - If **Q-b ≈ or > FP32**: the dispatch-bound diagnosis (doc 15 §2) holds on this runtime
   too. Fusion comes first, as planned.
 - Either way, produce the side-by-side table: Aditya (SNPE, 15R) vs this track (QNN, S26).
+- **D1 must now also consider the SNPE-vs-QNN runtime explanation for the S1 dispatch
+  floor.** Phase 2 measured ~1.9 µs/layer (4.76 ms / 2,462 NPU layers) on QNN DLC / S26,
+  vs ~21 µs/op on SNPE / 15R (64.5 ms) for the same 2,288-node graph. That's not comparable
+  by rule (different SoC and runtime), but the 13.5× gap may mean the S1 floor was largely
+  an SNPE property. Separating chip from runtime needs a run on the 15R.
+- **Open option (not a dependency):** Aditya runs the AI Hub FP32 DLC
+  (`~/rwkv-work/hub_outputs/phase2/vrwkv_tiny_cumsum_fp32.dlc`, QAIRT 2.51) with `qnn-net-run`
+  on the 15R early. Same runtime + model on his chip would isolate the chip effect. Lakshit
+  decides whether to ask.
 
 ## Phase 5 — Latency work (only after D1)
 
@@ -692,3 +712,75 @@ URL · device · QAIRT · result (numbers) · verbatim error if any · plain-lan
   surprise is the speed. Imagine a kitchen where each order took 21 µs of paperwork; here it
   takes ~2 µs. We can't yet tell whether that's the kitchen (the phone) or the paperwork
   system (SNPE vs QNN), and that is exactly the question this track was set up to answer.
+
+**2026-10-24 · Phase 3 · refactor proof + Q-a (w8a8) → STOP at the first device job**
+- **Refactor** (approved): shared Phase 2 logic moved into
+  `2_qnn_hardware_deployment/aihub/hub_common.py`; `run_fp32_baseline.py` slimmed; new
+  `run_quantized.py`. Proof: all 12 moved definitions are AST-identical to commit 51b1f27, and
+  `run_fp32_baseline.py --reanalyze` on Phase 2 gives a `summary.json` identical in every key
+  except the `breakdown_reanalyzed` timestamp. **Refactor proof PASS.**
+- **Q-a run** (`run_quantized.py --act int8`, env `rwkv`, qai-hub 0.56.0; wall 62 min;
+  outputs `~/rwkv-work/hub_outputs/phase3/qa_w8a8/`):
+
+  | Step | AI Hub job | Options | Result |
+  |---|---|---|---|
+  | ONNX→ONNX optimization | [j57n019vp](https://workbench.aihub.qualcomm.com/jobs/j57n019vp/) | `--target_runtime onnx --output_names features` | SUCCESS (no QAIRT in its metadata) |
+  | Quantize (200 real calib frames) | [j5mkq18dp](https://workbench.aihub.qualcomm.com/jobs/j5mkq18dp/) | weights INT8, activations INT8, `--range_scheme mse_minimizer` | SUCCESS |
+  | QDQ → qnn_dlc | [jp2d0qer5](https://workbench.aihub.qualcomm.com/jobs/jp2d0qer5/) | `--target_runtime qnn_dlc --qairt_version 2.51` | SUCCESS: target `mmx7pl56r`, QAIRT 2.51.0.260929181845, DLC 10,356,264 B (35.0% of FP32's 29,555,352 B) |
+  | Profile #1 | [jp2d0qoq5](https://workbench.aihub.qualcomm.com/jobs/jp2d0qoq5/) | `--qairt_version 2.51` (no FLOAT16) | **FAILED** |
+
+- **Optimized-ONNX gate: PASS.** 2,216 nodes (vs 2,288), IR 10, opset 21; min cos 1.00000000,
+  max abs diff 2.44e-5 on the 10 inputs (`gate_opt.log`). AI Hub's pass removed 96 Transposes
+  and 48 Slices and added 72 Reshapes (plus Split).
+- **QDQ census:** IR 10 / opset 21, 7,549 nodes, QuantizeLinear 2,653, DequantizeLinear 2,680.
+  Activation quantizers: uint8 2,241 (all 8-bit, as requested). Weight quantizers: **uint8 327,
+  int8 85**. AI Hub's "INT8 weights" uses mostly *unsigned* 8-bit zero points. Recorded only.
+- **Host simulation: not available.** ORT 1.19.2 has no kernel for opset-21 QLinearMatMul:
+  `NOT_IMPLEMENTED : Failed to find kernel for QLinearMatMul(21) (node:'node_linear' …)`.
+  Diagnostic only (doc 16 bug 9); running it would need a newer onnxruntime (Lakshit's call).
+- **The failure, verbatim** (job message: `Failed to profile the model: Failed to call
+  QnnModel_composeGraphsFromDlc: MODEL_GRAPH_ERROR.`). From the device runtime log
+  (`logs/profile1_jp2d0qoq5/jp2d0qoq5_runtime.log`, lines 140–268):
+  ```
+  QnnDsp <E> Unsupported input/output datatypes requested for the HTP Op 'MatMul' in the node 'node_MatMul_2'. There is a mismatch for the combination of inputs and outputs.
+  QnnDsp <E> Requested I/O datatype set:
+     in[0]:QNN_DATATYPE_FLOAT_32
+     in[1]:QNN_DATATYPE_UFIXED_POINT_8
+     in[2]: (optional)
+     out[0]:QNN_DATATYPE_UFIXED_POINT_8
+  QnnDsp <E> Supported I/O datatype sets for the configuration: BF16 | FP16 | INT16 | INT8 (e.g. in[0..1]:UFIXED_POINT_8 -> out:UFIXED_POINT_8)
+  QnnDsp <E> QnnBackend_validateOpConfig failed 3110
+  QnnDsp <E> Failed to validate op node_MatMul_2 with error 0xc26
+  Exception encountered: Validate OpConfig failed: QNN_OP_PACKAGE_ERROR_VALIDATION_FAILURE: Op configuration failed validation
+  Failed to successfully compose graph
+  Graph composer failed, no graphs were created
+  ```
+  (`QnnDsp <E> unexpected GraphHtpSettings option 66` also appears, but it is in Phase 2's
+  successful logs too, so it is benign.)
+- **What is known (facts, not yet a conclusion):**
+  - This is **not** S1's bug 1 (a runtime cDSP crash on every quantized graph, even a 1-op
+    MatMul). Here the HTP **op validator** rejects one specific node at graph compose, before
+    anything executes, because one input is FLOAT_32 while the other input and the output are
+    UFIXED_POINT_8.
+  - `node_MatMul_2` **does not exist in the QDQ ONNX**. All 84 ONNX MatMuls are `node_linear_*`,
+    and every one of their inputs comes from a DequantizeLinear (0 float inputs). So the QNN
+    converter (qnn_dlc compile) **created** this MatMul.
+  - Phase 2's FP32 DLC shows the same thing: the 48 ONNX CumSums appear as **24 `node_cumsum_*` +
+    24 `node_MatMul_*` layers**, so the converter lowers half of the CumSums to MatMul.
+    `node_MatMul_2` sits at `node_exp → node_cat_1 → node_mul_9 → node_MatMul_2 → node_sub_4 →
+    node_sum_1`, i.e. inside the first block's chunked-cumsum WKV.
+  - **Hypothesis (unproven):** for half of the CumSums the converter emits a MatMul against a
+    constant (e.g. a triangular mask) that it creates itself. That constant never passed
+    through AI Hub's quantizer, so it stays FLOAT_32 in an otherwise 8-bit graph, and HTP has no
+    mixed float×int8 MatMul. Q-b (int16) would likely fail the same way (FLOAT_32 × UFIXED_16).
+- **Bit-width evidence:** not collected, because the run stopped before `bitwidth_evidence()`.
+  The compile log and the target metadata (`QNN_SDK_VARIANT`, `QAIRT_SDK_VERSION`,
+  `QNN_MODEL_GRAPH_NAMES`) report no bit-widths. The runtime log above is the only evidence:
+  this node's activation was UFIXED_POINT_8.
+- **STOP** per rule 2. Q-b was not run. No differential control was run (needs Lakshit's OK).
+- Plain language: the cloud happily converted and shrank the model to 35% of its size, but
+  the phone's AI chip refused to load it. At one step, the converter wired an 8-bit number
+  into a multiplication alongside a full-precision one it made up itself, and the chip only
+  multiplies numbers of matching kinds. Think of a recipe where one ingredient is listed in
+  grams and the other in cups. The model itself is fine (it passed every check); the problem
+  is a mismatch the converter introduced when translating it.
