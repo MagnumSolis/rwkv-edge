@@ -22,6 +22,7 @@ be understood and rebuilt from scratch. Read in order.
 | 14 | [Final Results & Findings](14-final-results.md) | THE compiled Semester-1 report: full results table, thesis arc, latency finding, toolchain findings, gate scorecard, S2 roadmap |
 | 15 | [S2 Roadmap & Handoff](15-semester2-roadmap-and-handoff.md) | Semester-2 technical roadmap, architecture strategy (RWKV-core + conv cascade), product/SK plan, publication/patent posture, talk tracks, and session handoff rules |
 | 16 | [Teammate Handoff](16-teammate-handoff.md) | START HERE if you are a new teammate/agent: full zero-context handoff — environment, artifact locations, known toolchain bugs + workarounds, S2 plan, working protocol, first-session checklist |
+| 18 | [HOFAR Hypothesis Test](18-hofar-hypothesis-test.md) | Pre-registered falsification test of the core HOFAR claim on synthetic Moving-MNIST: next-frame predictor trained on real motion vs 4 fake types and 3 hard negatives; criteria, protocol, live log, verdict |
 
 ## Status log (most recent first)
 
