@@ -9,7 +9,9 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 - M1 (2026-10-24): generator + Gate G-D PASS; data in ~/hofar-work/data (rebuild: `python3 check_data.py`, ~1 min).
 
 ## Running
-- nothing
+- nothing. **STOPPED** (2026-10-24 ~22:15 UTC): automatic bug-STOP in the seed-0 pipeline check
+  (B-diff-mean AUC wrongrefl 0.497 < 0.5; diagnosed as chance-level blindness by construction).
+  See doc 18 §10 M2b.
 
 ## Exact next command
 - M3: (foreground, repeat each until DONE; ~7 chunks per seed)
@@ -18,7 +20,9 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
   (if ~/hofar-work/data is gone after a VM reclaim: `python3 check_data.py` first, ~1 min)
 
 ## Open questions
-- none. After M4: report the verdict and WAIT for Lakshit before starting the D6 follow-up.
+- WAITING FOR LAKSHIT: accept the M2b diagnosis (B-diff is blind to wrong reflections by
+  construction) and continue M3/M4? Or change how §6.4 treats non-learned baselines?
+- Otherwise none. After M4: report the verdict and WAIT for Lakshit before starting the D6 follow-up.
 
 ## Process rule (Lakshit, 2026-10-24, binding for this branch)
 - Run EVERY training/eval chunk as a FOREGROUND command and wait for it to finish. Never start

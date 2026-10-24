@@ -11,7 +11,7 @@
 | M0 | This doc (pre-registration) + RESUME.md | DONE 2026-10-24 |
 | M1 | Data generator + Gate G-D + gallery | DONE 2026-10-24: **G-D PASS** (0 failures, ~11k sequences, bit-identical rebuild) |
 | M2 | Seed 0 trained + Gate G-T + weights committed | DONE 2026-10-24: **G-T PASS** (val MSE 0.262 × copy-last) |
-| M3 | Seeds 1, 2 trained + Gate G-T + weights committed | TODO |
+| M3 | Seeds 1, 2 trained + Gate G-T + weights committed | **STOPPED 2026-10-24** before starting: automatic bug-STOP fired in the seed-0 pipeline check (§10, M2b). Waiting for Lakshit |
 | M4 | Scoring, evaluation, verdict, plots | TODO |
 | F1 | D6 follow-up (textured background), only after Lakshit's go-ahead | NOT STARTED |
 
@@ -297,3 +297,64 @@ Each entry gives the date, command, settings, numbers, and a plain-language mean
 - **Plain language:** "copy the previous frame" is the lazy guess. The model's guesses are
   about 4× better than that, so it has genuinely learned how digits glide and bounce. It has
   never seen a fake.
+
+### 2026-10-24 — M2b: seed-0 pipeline check → automatic **bug-STOP** fired (diagnosed as benign; waiting for Lakshit)
+**This is NOT the verdict.** The verdict needs 3 seeds. Before spending ~1.6 h on seeds 1 and 2,
+I ran the full scoring and evaluation pipeline on seed 0 alone, to catch bugs early.
+
+- **Commands:** `python3 score.py --seed 0` (97 s), then `python3 evaluate.py --seeds 0`.
+- **Outputs:** `results/pilot_seed0_metrics.json` and `results/pilot_seed0_{roc,hist_s1max,event_aligned,auc_bars}.png`.
+- **What fired:** "B-diff-mean AUC on wrong-reflection = 0.497 < 0.5", from rule §6.4 ("any AUC
+  < 0.5"). It is the only stop item. The checks for NaN, for identical real/fake scores, and for
+  score differences before t* (leakage) were all clean.
+- **Diagnosis: not a bug; the baseline is blind by construction.**
+  - B-diff measures how much the picture changes between frames, which tracks only how fast
+    things move.
+  - A wrong reflection keeps the speed exactly. Fake and real speeds differ by at most
+    8.9e-16 px/frame.
+  - So B-diff-mean cannot tell the two apart. Its fake-minus-real difference averages −0.3%, and
+    the fake scores higher in 45% of pairs. 0.497 is a coin flip, not an inversion.
+  - B-diff does not depend on the trained model, so it will give the same 0.497 for every seed.
+    **The same STOP will fire again at M4 unless Lakshit rules on it.**
+- **Seed-0 numbers** (single seed, not the verdict). S1-max is the verdict detector; τ is fitted
+  on val fakes (D4):
+
+  | Fake | AUC | 95% CI | Hard negative | FAR at τ | 95% CI |
+  |---|---|---|---|---|---|
+  | teleport | 0.930 | [0.920, 0.938] | occlusion | 0.694 | [0.621, 0.763] |
+  | vchange | 0.822 | [0.808, 0.836] | cut | 0.996 | [0.992, 0.999] |
+  | jitter | 0.919 | [0.909, 0.929] | pan | 0.777 | [0.726, 0.812] |
+  | wrongrefl | **0.639** | [0.626, 0.651] | ordinary (context) | 0.455 | [0.389, 0.499] |
+
+  If seeds 1 and 2 look like seed 0, the pre-registered verdict will be **FAIL**: wrong
+  reflection has AUC < 0.75, and velocity change is also below 0.90.
+- **Secondary detectors (seed 0):**
+  - S2-max (latent acceleration) is worse than S1-max on every fake: 0.893 / 0.617 / 0.785 / 0.519.
+  - The non-learned centroid-acceleration baseline B-cent-mean *beats* S1-max on teleport
+    (0.953) and jitter (0.976).
+  - Every detector is at chance on wrong reflection (0.50–0.54), except S1-max at 0.64.
+- **Why S1-max is weak, from the diagnostics:** the model *does* notice each event locally. At
+  the event frame, the fake's error is higher than its paired real's in:
+  - 99.7% of teleport pairs (t*);
+  - 98.9% of velocity-change pairs (t*+1);
+  - 82.5% of wrong-reflection pairs (t*+1).
+
+  The per-sequence **max** dilutes this, because honest sequences have their own error peaks:
+  - two-digit scenes have about 2× the error of one-digit scenes (median S1-max 0.0169 vs 0.0076);
+  - honest bounces raise the error by about 50% (median per-frame 0.0100 at bounce frames vs
+    0.0066 elsewhere).
+
+  So a fake's event peak often doesn't stand out above an honest sequence's busiest moment.
+  The pooled τ must catch 90% of fakes, including the weak wrong-reflection ones. That pushes τ
+  low enough that 46% of ordinary honest sequences already exceed it.
+- **Plain language:** the "goalkeeper" does flinch at every trick, at the right moment. But it
+  also flinches whenever two digits are on screen or a ball honestly bounces off a wall. Judging
+  a whole clip by its single biggest flinch can't separate a wrong bounce from an honest one. A
+  pixel-change counter (B-diff) can't see a wrong bounce at all, because the ball keeps its
+  speed. That is why the alarm fired, and it is expected, not a bug.
+- **Decision needed from Lakshit** (I changed nothing, and no criterion has been touched):
+  1. Accept the diagnosis that B-diff at 0.497 is chance-level blindness, not a bug, and let M3
+     and M4 run to completion (≈ 1.6 h training + 5 min evaluation).
+  2. Or say how the §6.4 bug-STOP should treat non-learned baselines from now on, for example
+     "AUC < 0.5 on the learned detectors (S1/S2) stops; baselines are only flagged". That
+     changes the protocol, not the criteria, but it is still your call.

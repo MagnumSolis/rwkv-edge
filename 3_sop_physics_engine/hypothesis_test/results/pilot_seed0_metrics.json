@@ -1,0 +1,842 @@
+{
+ "seeds": [
+  0
+ ],
+ "verdict_detector": "s1-max",
+ "verdict": {
+  "label": "FAIL",
+  "fakes_below_0.75": [
+   "wrongrefl"
+  ]
+ },
+ "bug_stops": [
+  "seed 0 bdiff-mean AUC(wrongrefl) = 0.497 < 0.5"
+ ],
+ "summary": {
+  "s1-max": {
+   "auc": {
+    "teleport": 0.929534,
+    "vchange": 0.8219935,
+    "jitter": 0.9191425,
+    "wrongrefl": 0.638853
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.920365275,
+     0.9384334125
+    ],
+    "vchange": [
+     0.8083300874999999,
+     0.83575955
+    ],
+    "jitter": [
+     0.9091895624999999,
+     0.9289932249999999
+    ],
+    "wrongrefl": [
+     0.6264744999999999,
+     0.6511396125000001
+    ]
+   },
+   "far": {
+    "occlusion": 0.694,
+    "cut": 0.996,
+    "pan": 0.777,
+    "ordinary": 0.455
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.621,
+     0.763025
+    ],
+    "cut": [
+     0.992,
+     0.9990249999999999
+    ],
+    "pan": [
+     0.7259749999999999,
+     0.812
+    ],
+    "ordinary": [
+     0.388975,
+     0.499
+    ]
+   },
+   "tau": [
+    0.012662405520677567
+   ],
+   "recall_test": {
+    "teleport": 0.976,
+    "vchange": 0.907,
+    "jitter": 0.972,
+    "wrongrefl": 0.71
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "wrongrefl"
+    ]
+   }
+  },
+  "s1-mean": {
+   "auc": {
+    "teleport": 0.666394,
+    "vchange": 0.599028,
+    "jitter": 0.831966,
+    "wrongrefl": 0.539569
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.659244925,
+     0.6743692
+    ],
+    "vchange": [
+     0.5927277249999999,
+     0.605660875
+    ],
+    "jitter": [
+     0.820647675,
+     0.843090425
+    ],
+    "wrongrefl": [
+     0.5353579,
+     0.5445800249999999
+    ]
+   },
+   "far": {
+    "occlusion": 0.956,
+    "cut": 0.987,
+    "pan": 0.839,
+    "ordinary": 0.706
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.928,
+     0.973
+    ],
+    "cut": [
+     0.977,
+     0.995
+    ],
+    "pan": [
+     0.794,
+     0.885025
+    ],
+    "ordinary": [
+     0.64,
+     0.773
+    ]
+   },
+   "tau": [
+    0.004597644685931942
+   ],
+   "recall_test": {
+    "teleport": 0.941,
+    "vchange": 0.896,
+    "jitter": 0.993,
+    "wrongrefl": 0.817
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "teleport",
+     "vchange",
+     "wrongrefl"
+    ]
+   }
+  },
+  "s2-max": {
+   "auc": {
+    "teleport": 0.893488,
+    "vchange": 0.617464,
+    "jitter": 0.7851455,
+    "wrongrefl": 0.5192495
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.8816991999999999,
+     0.9042575125000001
+    ],
+    "vchange": [
+     0.601793225,
+     0.63175485
+    ],
+    "jitter": [
+     0.77113375,
+     0.7985809375
+    ],
+    "wrongrefl": [
+     0.51046015,
+     0.5295660624999999
+    ]
+   },
+   "far": {
+    "occlusion": 0.703,
+    "cut": 0.999,
+    "pan": 0.802,
+    "ordinary": 0.668
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.643,
+     0.759
+    ],
+    "cut": [
+     0.997,
+     1.0
+    ],
+    "pan": [
+     0.75,
+     0.841
+    ],
+    "ordinary": [
+     0.614,
+     0.723
+    ]
+   },
+   "tau": [
+    0.2772815525531769
+   ],
+   "recall_test": {
+    "teleport": 0.999,
+    "vchange": 0.877,
+    "jitter": 0.978,
+    "wrongrefl": 0.737
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "vchange",
+     "wrongrefl"
+    ]
+   }
+  },
+  "s2-mean": {
+   "auc": {
+    "teleport": 0.583942,
+    "vchange": 0.542572,
+    "jitter": 0.632168,
+    "wrongrefl": 0.50239
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.580136575,
+     0.58835835
+    ],
+    "vchange": [
+     0.52999695,
+     0.555636125
+    ],
+    "jitter": [
+     0.625667925,
+     0.63967975
+    ],
+    "wrongrefl": [
+     0.49620349999999996,
+     0.5088125
+    ]
+   },
+   "far": {
+    "occlusion": 0.841,
+    "cut": 0.979,
+    "pan": 0.824,
+    "ordinary": 0.791
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.793,
+     0.888
+    ],
+    "cut": [
+     0.9649749999999999,
+     0.992
+    ],
+    "pan": [
+     0.781,
+     0.863
+    ],
+    "ordinary": [
+     0.750975,
+     0.835
+    ]
+   },
+   "tau": [
+    0.18154617810950557
+   ],
+   "recall_test": {
+    "teleport": 0.9,
+    "vchange": 0.902,
+    "jitter": 0.96,
+    "wrongrefl": 0.852
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "teleport",
+     "vchange",
+     "jitter",
+     "wrongrefl"
+    ]
+   }
+  },
+  "bdiff-max": {
+   "auc": {
+    "teleport": 0.633799,
+    "vchange": 0.5478035,
+    "jitter": 0.600426,
+    "wrongrefl": 0.5076995
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.6241237875,
+     0.6442660125
+    ],
+    "vchange": [
+     0.5411139,
+     0.554535
+    ],
+    "jitter": [
+     0.5932541250000001,
+     0.6077585125
+    ],
+    "wrongrefl": [
+     0.503180025,
+     0.5123899875
+    ]
+   },
+   "far": {
+    "occlusion": 0.973,
+    "cut": 0.994,
+    "pan": 0.849,
+    "ordinary": 0.811
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.949,
+     0.989
+    ],
+    "cut": [
+     0.987,
+     1.0
+    ],
+    "pan": [
+     0.795,
+     0.891025
+    ],
+    "ordinary": [
+     0.750975,
+     0.8650249999999999
+    ]
+   },
+   "tau": [
+    0.020809326898418305
+   ],
+   "recall_test": {
+    "teleport": 0.946,
+    "vchange": 0.914,
+    "jitter": 0.934,
+    "wrongrefl": 0.855
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "teleport",
+     "vchange",
+     "jitter",
+     "wrongrefl"
+    ]
+   }
+  },
+  "bdiff-mean": {
+   "auc": {
+    "teleport": 0.514805,
+    "vchange": 0.511475,
+    "jitter": 0.514698,
+    "wrongrefl": 0.496751
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.5121352250000001,
+     0.517757025
+    ],
+    "vchange": [
+     0.5043257750000001,
+     0.518650125
+    ],
+    "jitter": [
+     0.51126765,
+     0.51785275
+    ],
+    "wrongrefl": [
+     0.491083275,
+     0.502769325
+    ]
+   },
+   "far": {
+    "occlusion": 0.973,
+    "cut": 0.968,
+    "pan": 0.82,
+    "ordinary": 0.886
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.956,
+     0.988
+    ],
+    "cut": [
+     0.9519749999999999,
+     0.986
+    ],
+    "pan": [
+     0.776,
+     0.8680249999999999
+    ],
+    "ordinary": [
+     0.8449749999999999,
+     0.929
+    ]
+   },
+   "tau": [
+    0.01540176457567448
+   ],
+   "recall_test": {
+    "teleport": 0.899,
+    "vchange": 0.919,
+    "jitter": 0.899,
+    "wrongrefl": 0.885
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "teleport",
+     "vchange",
+     "jitter",
+     "wrongrefl"
+    ]
+   }
+  },
+  "bcent-max": {
+   "auc": {
+    "teleport": 0.9035885,
+    "vchange": 0.615308,
+    "jitter": 0.7814015,
+    "wrongrefl": 0.5146135
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.8927109125,
+     0.9135477
+    ],
+    "vchange": [
+     0.602215,
+     0.6288884125
+    ],
+    "jitter": [
+     0.7689770375,
+     0.794697175
+    ],
+    "wrongrefl": [
+     0.5054427625,
+     0.5247432875
+    ]
+   },
+   "far": {
+    "occlusion": 0.764,
+    "cut": 0.998,
+    "pan": 0.779,
+    "ordinary": 0.736
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.706,
+     0.802
+    ],
+    "cut": [
+     0.993,
+     1.0
+    ],
+    "pan": [
+     0.7299749999999999,
+     0.827
+    ],
+    "ordinary": [
+     0.679975,
+     0.791025
+    ]
+   },
+   "tau": [
+    2.9143744026247607
+   ],
+   "recall_test": {
+    "teleport": 0.995,
+    "vchange": 0.875,
+    "jitter": 0.96,
+    "wrongrefl": 0.786
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "vchange",
+     "wrongrefl"
+    ]
+   }
+  },
+  "bcent-mean": {
+   "auc": {
+    "teleport": 0.953077,
+    "vchange": 0.703883,
+    "jitter": 0.976077,
+    "wrongrefl": 0.51948
+   },
+   "auc_std": {
+    "teleport": 0.0,
+    "vchange": 0.0,
+    "jitter": 0.0,
+    "wrongrefl": 0.0
+   },
+   "auc_ci95": {
+    "teleport": [
+     0.9457687,
+     0.960142225
+    ],
+    "vchange": [
+     0.6881938,
+     0.7181793
+    ],
+    "jitter": [
+     0.970989,
+     0.980674075
+    ],
+    "wrongrefl": [
+     0.51112215,
+     0.528032925
+    ]
+   },
+   "far": {
+    "occlusion": 0.706,
+    "cut": 0.998,
+    "pan": 0.775,
+    "ordinary": 0.62
+   },
+   "far_std": {
+    "occlusion": 0.0,
+    "cut": 0.0,
+    "pan": 0.0,
+    "ordinary": 0.0
+   },
+   "far_ci95": {
+    "occlusion": [
+     0.661,
+     0.769025
+    ],
+    "cut": [
+     0.995,
+     1.0
+    ],
+    "pan": [
+     0.723,
+     0.8170249999999999
+    ],
+    "ordinary": [
+     0.561,
+     0.675025
+    ]
+   },
+   "tau": [
+    0.5976458186136249
+   ],
+   "recall_test": {
+    "teleport": 1.0,
+    "vchange": 0.894,
+    "jitter": 0.999,
+    "wrongrefl": 0.715
+   },
+   "band": {
+    "label": "FAIL",
+    "fakes_below_0.75": [
+     "vchange",
+     "wrongrefl"
+    ]
+   }
+  }
+ },
+ "localization_s1": {
+  "teleport": 0.978,
+  "vchange": 0.833,
+  "wrongrefl": 0.673
+ },
+ "per_seed": {
+  "0": {
+   "s1-max": {
+    "auc": {
+     "teleport": 0.929534,
+     "vchange": 0.8219935,
+     "jitter": 0.9191425,
+     "wrongrefl": 0.638853
+    },
+    "tau": 0.012662405520677567,
+    "far": {
+     "occlusion": 0.694,
+     "cut": 0.996,
+     "pan": 0.777,
+     "ordinary": 0.455
+    },
+    "recall_test": {
+     "teleport": 0.976,
+     "vchange": 0.907,
+     "jitter": 0.972,
+     "wrongrefl": 0.71
+    },
+    "recall_val_pooled": 0.9
+   },
+   "s1-mean": {
+    "auc": {
+     "teleport": 0.666394,
+     "vchange": 0.599028,
+     "jitter": 0.831966,
+     "wrongrefl": 0.539569
+    },
+    "tau": 0.004597644685931942,
+    "far": {
+     "occlusion": 0.956,
+     "cut": 0.987,
+     "pan": 0.839,
+     "ordinary": 0.706
+    },
+    "recall_test": {
+     "teleport": 0.941,
+     "vchange": 0.896,
+     "jitter": 0.993,
+     "wrongrefl": 0.817
+    },
+    "recall_val_pooled": 0.9
+   },
+   "s2-max": {
+    "auc": {
+     "teleport": 0.893488,
+     "vchange": 0.617464,
+     "jitter": 0.7851455,
+     "wrongrefl": 0.5192495
+    },
+    "tau": 0.2772815525531769,
+    "far": {
+     "occlusion": 0.703,
+     "cut": 0.999,
+     "pan": 0.802,
+     "ordinary": 0.668
+    },
+    "recall_test": {
+     "teleport": 0.999,
+     "vchange": 0.877,
+     "jitter": 0.978,
+     "wrongrefl": 0.737
+    },
+    "recall_val_pooled": 0.9
+   },
+   "s2-mean": {
+    "auc": {
+     "teleport": 0.583942,
+     "vchange": 0.542572,
+     "jitter": 0.632168,
+     "wrongrefl": 0.50239
+    },
+    "tau": 0.18154617810950557,
+    "far": {
+     "occlusion": 0.841,
+     "cut": 0.979,
+     "pan": 0.824,
+     "ordinary": 0.791
+    },
+    "recall_test": {
+     "teleport": 0.9,
+     "vchange": 0.902,
+     "jitter": 0.96,
+     "wrongrefl": 0.852
+    },
+    "recall_val_pooled": 0.9
+   },
+   "bdiff-max": {
+    "auc": {
+     "teleport": 0.633799,
+     "vchange": 0.5478035,
+     "jitter": 0.600426,
+     "wrongrefl": 0.5076995
+    },
+    "tau": 0.020809326898418305,
+    "far": {
+     "occlusion": 0.973,
+     "cut": 0.994,
+     "pan": 0.849,
+     "ordinary": 0.811
+    },
+    "recall_test": {
+     "teleport": 0.946,
+     "vchange": 0.914,
+     "jitter": 0.934,
+     "wrongrefl": 0.855
+    },
+    "recall_val_pooled": 0.9
+   },
+   "bdiff-mean": {
+    "auc": {
+     "teleport": 0.514805,
+     "vchange": 0.511475,
+     "jitter": 0.514698,
+     "wrongrefl": 0.496751
+    },
+    "tau": 0.01540176457567448,
+    "far": {
+     "occlusion": 0.973,
+     "cut": 0.968,
+     "pan": 0.82,
+     "ordinary": 0.886
+    },
+    "recall_test": {
+     "teleport": 0.899,
+     "vchange": 0.919,
+     "jitter": 0.899,
+     "wrongrefl": 0.885
+    },
+    "recall_val_pooled": 0.9
+   },
+   "bcent-max": {
+    "auc": {
+     "teleport": 0.9035885,
+     "vchange": 0.615308,
+     "jitter": 0.7814015,
+     "wrongrefl": 0.5146135
+    },
+    "tau": 2.9143744026247607,
+    "far": {
+     "occlusion": 0.764,
+     "cut": 0.998,
+     "pan": 0.779,
+     "ordinary": 0.736
+    },
+    "recall_test": {
+     "teleport": 0.995,
+     "vchange": 0.875,
+     "jitter": 0.96,
+     "wrongrefl": 0.786
+    },
+    "recall_val_pooled": 0.9
+   },
+   "bcent-mean": {
+    "auc": {
+     "teleport": 0.953077,
+     "vchange": 0.703883,
+     "jitter": 0.976077,
+     "wrongrefl": 0.51948
+    },
+    "tau": 0.5976458186136249,
+    "far": {
+     "occlusion": 0.706,
+     "cut": 0.998,
+     "pan": 0.775,
+     "ordinary": 0.62
+    },
+    "recall_test": {
+     "teleport": 1.0,
+     "vchange": 0.894,
+     "jitter": 0.999,
+     "wrongrefl": 0.715
+    },
+    "recall_val_pooled": 0.9
+   },
+   "localization_s1": {
+    "teleport": 0.978,
+    "vchange": 0.833,
+    "wrongrefl": 0.673
+   }
+  }
+ },
+ "notes": {
+  "tau": "10th percentile of pooled val-fake scores, per seed (D4)",
+  "far": "fraction of test set with score > tau",
+  "ci95": "bootstrap over test sequences (and val fakes for tau), 1000 resamples, mean over seeds (D8)"
+ }
+}
