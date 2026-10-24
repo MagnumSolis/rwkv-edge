@@ -31,3 +31,9 @@
 216 2502.16124 zero-input AI framework
 244 2607.09803 LLM self-correction theory
 245 2608.12951 audio synthesis
+252 2407.15595 discrete flow matching (language)
+253 2407.19764 CFD high-order scheme
+256 2606.00349 boiling reconstruction
+258 2609.24155 robot visuomotor policy
+259 2609.32175 3DGS driving refinement
+260 2609.35673 image retouching tool params
