@@ -16,3 +16,6 @@
 128 2603.29092 video editing generation
 134 2502.03207 controllable video generation
 132 2609.29603 VR motion watermark authentication
+156 2512.10745 BP estimation from PPG wearable
+157 2408.16291 synthetic ECG/PPG generator
+164 2504.09132 PPG blind source separation (non-video)
