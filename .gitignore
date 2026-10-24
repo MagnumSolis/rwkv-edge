@@ -21,3 +21,6 @@ __pycache__/
 
 # Upstream model repo clone (local only)
 Vision-RWKV/
+
+# HOFAR hypothesis test: final per-seed weights only (doc 18 D7, each < 1 MB)
+!3_sop_physics_engine/hypothesis_test/results/weights/*.pt

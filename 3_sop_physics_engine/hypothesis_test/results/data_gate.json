@@ -1,0 +1,94 @@
+{
+ "gate": "G-D",
+ "pass": true,
+ "n_failures": 0,
+ "failures_head": [],
+ "build_seconds": 14.1,
+ "checksums_sha256": {
+  "val": "d11724d51f02364b4629ecf9df1467f86f457201d00741b56451b618c98562bf",
+  "test": "cbcfcfab4dcf7edbe7e10f08da2b36c81177435e6a07b73718ea717e0e3bc88b"
+ },
+ "sizes": {
+  "val": {
+   "real_base": 250,
+   "teleport": 250,
+   "vchange": 250,
+   "jitter": 250,
+   "real_bounce": 250,
+   "wrongrefl": 250,
+   "valreal": 512
+  },
+  "test": {
+   "real_base": 1000,
+   "teleport": 1000,
+   "vchange": 1000,
+   "jitter": 1000,
+   "real_bounce": 1000,
+   "wrongrefl": 1000,
+   "ordinary": 1000,
+   "occlusion": 1000,
+   "cut": 1000,
+   "pan": 1000
+  }
+ },
+ "teleport_jump_px": {
+  "n": 1250,
+  "min": 8.003984775291014,
+  "mean": 11.822592572498712,
+  "max": 15.996560858012243
+ },
+ "vchange_dspeed": {
+  "n": 1250,
+  "min": -2.43865427108612,
+  "mean": 0.2845156939643728,
+  "max": 2.4657673198955505
+ },
+ "jitter_offset_std_px": 1.4610951278717053,
+ "wrongrefl_err_deg": {
+  "n": 1250,
+  "min": 40.10603323922407,
+  "mean": 74.8967896418603,
+  "max": 169.93012710566958
+ },
+ "wrongrefl_err_indep_deg": {
+  "n": 1238,
+  "min": 40.10603323922407,
+  "mean": 75.05222056519396,
+  "max": 169.9301271056696
+ },
+ "occlusion_attempts": {
+  "n": 1000,
+  "min": 1.0,
+  "mean": 12.88,
+  "max": 95.0
+ },
+ "occlusion_rel_speed": {
+  "n": 1000,
+  "min": 0.04735501083294737,
+  "mean": 2.7394232942999968,
+  "max": 9.096355040730442
+ },
+ "two_digit_share": {
+  "val": {
+   "real_base": 0.5,
+   "teleport": 0.5,
+   "vchange": 0.5,
+   "jitter": 0.5,
+   "real_bounce": 0.608,
+   "wrongrefl": 0.608,
+   "valreal": 0.5078125
+  },
+  "test": {
+   "real_base": 0.537,
+   "teleport": 0.537,
+   "vchange": 0.537,
+   "jitter": 0.537,
+   "real_bounce": 0.559,
+   "wrongrefl": 0.559,
+   "ordinary": 0.49,
+   "occlusion": 1.0,
+   "cut": 0.476,
+   "pan": 0.495
+  }
+ }
+}

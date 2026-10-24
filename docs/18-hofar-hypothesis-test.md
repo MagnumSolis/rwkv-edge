@@ -9,7 +9,7 @@
 | Milestone | What | Status |
 |---|---|---|
 | M0 | This doc (pre-registration) + RESUME.md | DONE 2026-10-24 |
-| M1 | Data generator + Gate G-D + gallery | TODO |
+| M1 | Data generator + Gate G-D + gallery | DONE 2026-10-24: **G-D PASS** (0 failures, ~11k sequences, bit-identical rebuild) |
 | M2 | Seed 0 trained + Gate G-T + weights committed | TODO |
 | M3 | Seeds 1, 2 trained + Gate G-T + weights committed | TODO |
 | M4 | Scoring, evaluation, verdict, plots | TODO |
@@ -199,8 +199,8 @@ context there, and t* ∈ [6, 14] is inside the window.
 | Item | Cost |
 |---|---|
 | Gate G-D + test/val set build (~11k sequences, numpy) | ~1–2 min |
-| Training: 6000 steps × 0.42 s ≈ 42 min per seed | 5 chunks of ≤ 1300 steps (~9 min each). The script stops itself at 9.5 min and saves model + optimizer + step + RNG |
-| 3 seeds | 15 chunks ≈ 2.1 h |
+| Training: 6000 steps × 0.42 s ≈ 42 min per seed | ~6 chunks of ≤ 1150 steps. The script stops itself at 8 min and saves model + optimizer + step + RNG (time guard lowered from 9.5 min by the process rule, 2026-10-24) |
+| 3 seeds | ~18 chunks ≈ 2.1 h |
 | Scoring: ~11k sequences ≈ 75 s per seed, plus metrics, bootstrap and plots | ~5–8 min |
 | **Total** | **≈ 2.5 h wall-clock** (target: core result by Nov 1) |
 
@@ -227,3 +227,51 @@ Each entry gives the date, command, settings, numbers, and a plain-language mean
 - Speed benchmark: 0.42 s per training step at the planned size; a 4× larger variant ran at
   1.13 s/step, which is too slow for the budget.
 - This document was committed **before** any data was generated or any model was trained.
+
+### 2026-10-24 — M1: data generator + Gate G-D → **PASS**
+- **Command:** `cd 3_sop_physics_engine/hypothesis_test && python3 check_data.py`
+  (code: `config.py`, `mnist_io.py`, `gen.py`, `check_data.py`).
+- **Built:**
+  - val: 4 × 250 fakes with their paired reals (250 base + 250 bounce), plus 512 val reals.
+  - test: 4 × 1000 fakes with their paired reals (1000 base + 1000 bounce), 3 × 1000 hard
+    negatives, and 1000 ordinary reals.
+  - Build time 14 s on 4 processes. 965 MB of uint8 frames in `~/hofar-work/data` (not in git).
+- **Determinism:** rebuilding the test set with a different worker count gave a bit-identical
+  checksum.
+  - test SHA-256 `cbcfcfab4dcf7edbe7e10f08da2b36c81177435e6a07b73718ea717e0e3bc88b`
+  - val SHA-256 `d11724d51f02364b4629ecf9df1467f86f457201d00741b56451b618c98562bf`
+- **All assertions passed (0 failures):**
+  - Honest trajectories stay in bounds, keep constant speed, and equal the straight line
+    "folded" into the box. That is an independent proof that every bounce is a correct mirror
+    reflection.
+  - Every fake is pixel-identical to its paired real before t* and different from t* on.
+  - Teleport jumps were 8.0–16.0 px (mean 11.8).
+  - Fake (b) speed changes were −2.44 to +2.47 px/frame; every one is ≥ 0.5 in size, inside
+    [2, 5], with rotation 45–135°.
+  - Jitter offsets had std 1.46 px. That is slightly below 1.5 because drawn positions are
+    clipped to the canvas.
+  - Wrong reflections were 40.1°–169.9° off the correct one (mean 74.9°). This was confirmed
+    independently from the stored velocities for 1238 of 1250 cases. The other 12 had a second
+    wall hit in the same step, so the check did not apply.
+  - All 1000 occlusion sequences meet the ≥ 60%-hidden-for-≥ 2-frames rule when recomputed from
+    scratch.
+- **Gallery:** `3_sop_physics_engine/hypothesis_test/results/gallery.png` (one test example per
+  set; red box = t*). I looked at it: each fake departs from its paired real exactly at the red
+  frame. The cut swaps the scene, and the pan slides the whole picture.
+- **Implementation details the spec left open:**
+  - *Base reals for (a)–(c)* must have at least one frame in 6..14 where some digit is ≥ 4 px from
+    every wall, so fake (b) is always possible. t* for (b) is drawn among those valid frames.
+  - *Bounce reals for (d)*: the digit's first bounce at t ≥ 5 must hit one wall only (not a
+    corner) and fall in 6..14. That bounce frame is t*.
+  - *Occlusion sampling*: the front digit gets a normal random velocity and is aimed to reach the
+    back digit's position at a random frame 6..14 (using the unfolded straight line, so the
+    bounces stay honest). The sequence is kept only if the rule holds.
+    - It took 12.9 attempts on average (max 95).
+    - **Bias to note:** the rule needs the digits to overlap heavily for 2 frames in a row. So the
+      kept sequences favour digits moving at similar velocities: mean relative speed 2.7 px/frame,
+      against about 4.7 for two random digits. The occluder therefore often travels "with" the
+      hidden digit. That is honest physics, but it is an easier case than a fast crossing.
+  - All frames, training batches included, are stored as 8-bit (uint8) images, like real video.
+- **Plain language:** the "physics lab" works. Real digits move like billiard balls in a box.
+  Each kind of fake breaks exactly the rule it should, at exactly the moment it should, and
+  nothing else. We can now train on the honest ones.
