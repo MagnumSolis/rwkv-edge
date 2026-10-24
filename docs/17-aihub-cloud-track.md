@@ -20,7 +20,7 @@ stronger MLEE report, and the route difference directly tests the main open ques
 |---|---|---|
 | 0 | Environment: WSL2 + Claude Code + conda env + AI Hub token | DONE: Gate E0 PASS (2026-10-24): imports OK, 5 Hexagon v81 devices; target = Samsung Galaxy S26 (L4) |
 | 1 | Rebuild the model chain locally (export → simplify → cleanup → gate) + real frames | DONE: **Gate G1 PASS** (2026-10-24): 2,288 nodes, G1b/G1c bit-exact, G1d min cos 0.99999997, frames built |
-| 2 | AI Hub FP32 baseline on a hosted v81 device (latency + device cosine) | TODO |
+| 2 | AI Hub FP32 baseline on a hosted v81 device (latency + device cosine) | DONE: **Gate G2 PASS** (2026-10-24): 2,462/2,462 layers on NPU, 4.76 ms (two runs within 0.3%), device cos mean 0.999995 / min 0.999981 |
 | 3 | Quantize on AI Hub: w8a8 (collapse control) and w8a16 (the decisive test) | TODO |
 | 4 | Decision D1: interpret, write up the finding | TODO |
 | 5 | Latency work: Q-shift fusion → re-run 2–3; then chunk-size tuning | TODO |
@@ -391,6 +391,9 @@ Notes:
   fallback). One difference: Aditya's DLC had some 16-bit *params* (16:182, 8:114,
   32:27). AI Hub w8a16 puts all weights in INT8. Note this when comparing.
 - Keep I/O float (no `--quantize_io`) so the inputs match the FP32 run.
+- Quantized runs must NOT pass default_graph_htp_precision=FLOAT16 (unset = quantized
+  execution, per the AI Hub options table). That flag is for the Phase 2 FP32 model only.
+- Pass `--qairt_version 2.51` on every compile/inference job (Decision L6).
 - **Known risk:** on QAIRT 2.51 the QNN context route crashed on *every* quantized graph
   (doc 16 bug 1). AI Hub uses a different QAIRT version and pipeline. If Q-a/Q-b crash,
   run the differential control: a 1-MatMul INT8 synthetic (doc 10's "matq18") on the
@@ -445,7 +448,7 @@ pipelined under the NPU frame time.
 | Checkpoint | `vrwkv_t_in1k_224.pth`, 24,697,663 B, sha256 `663f966ab9860e43809d6e9beffc53f090487ac414aaf4ef06c9624f774cf49f` (matches the HF LFS hash) |
 | AI Hub device used | `Samsung Galaxy S26` (exact qai-hub device name; Android 16). Decision L4 |
 | Its Hexagon version / chipset | `hexagon:v81` · `chipset:sm8850-ad` · `chipset:qualcomm-snapdragon-8-elite-gen5-for-galaxy` · `soc-model:87` · `htp-supports-fp16:true` |
-| QAIRT version reported by jobs | |
+| QAIRT version reported by jobs | **2.51.0.260929181845** (target-model metadata `QAIRT_SDK_VERSION`; compile log runs `/qairt_sdk/default/2.51.0/…`). Pinned by L6 |
 
 ## Decisions
 
@@ -456,6 +459,7 @@ pipelined under the NPU frame time.
 | L3 | 2026-10-24 | Add `ml_dtypes==0.5.1` to env `rwkv` | onnxsim 0.8.1 imports `ml_dtypes` (in `onnxsim/deepseek_fp8.py`) but does not declare it, so `import onnxsim` failed with `ModuleNotFoundError: No module named 'ml_dtypes'`. Packaging bug, not a model issue | Fixed |
 | L4 | 2026-10-24 | Target device for all Phase 2–5 jobs = `Samsung Galaxy S26` (the exact device name) | AI Hub lists no SM8845 / 8 Gen 5 / OnePlus device. All 5 v81 devices: `Samsung Galaxy S26`, `Samsung Galaxy S26+`, `Samsung Galaxy S26 Ultra`, `Samsung Galaxy S26 (Family)`, `Snapdragon X2 Elite CRD`. **Not the X2 Elite CRD:** a Windows laptop reference design (`os:windows`, `format:compute`, `chipset:sc8480xp`, `soc-model:88`), not a phone. **Not S26 (Family):** AI Hub may run each job on a different S26 model. The SoC is the same, but different phone bodies can sustain different clocks, which adds noise to the variant-vs-variant latency comparisons this track depends on. **Not S26+ / S26 Ultra:** same SoC, so no technical advantage. The base S26 is the closest phone class to the OnePlus 15R, and pinning one exact model is what matters. **Comparability:** the S26 reports `soc-model:87` (SM8850), while Aditya's SM8845 is socModel **97** (doc 16 §1). Same Hexagon **v81** generation, different SoC, so absolute latencies are **not comparable** (§Comparability rules); only variant-vs-variant on the S26 counts. Compiled binaries do not carry over either, so Phase 6 recompiles from ONNX for SM8845. If the S26 becomes unavailable, switch devices only together with a re-run of every baseline, and log it | — |
 | L5 | 2026-10-24 | Phase 1 proposal APPROVED with changes: **(1)** no kernel ONNX export. A new `gates/make_torch_reference.py` (env `rwkv-export`, same loader as `export_onnx.py`, `--wkv kernel`) runs the 10 inputs from `ten_input_gate.make_inputs()` (imported, not duplicated) in torch and saves outputs + input names + torch version + ckpt sha256 to `~/rwkv-work/onnx/torch_kernel_ref.npz`. `ten_input_gate.py` accepts REF as `.onnx` or that `.npz`. G1d = `torch_kernel_ref.npz` vs `vrwkv_tiny_cumsum.onnx`, min cos ≥ 0.99999. Code diffs shown to Lakshit before they run. **(2)** Every exported model becomes a single file right after export (env `rwkv-export`: `onnx.save(model, path, save_as_external_data=False)`, then delete `.onnx.data`). G1b–G1c cover the re-save. If anything refuses to save as a single file: STOP. The census sha256 is taken on the single `.onnx`. **(3)** Final node count ≠ 2,288 is still a STOP, reported with the full op-type histogram at every stage (raw / sim / static_raw / final) plus the torch + exporter versions. Equivalence gates decide correctness; node count matters for latency comparisons. **(4)** If the P1.2 hand-off fails: STOP, and also report (a) the export's exact IR version + opsets and (b) what IR/opset Qualcomm AI Hub accepts (from its docs or the qai-hub package's own checks; no jobs). Moving env `rwkv` to newer onnx/ORT would be decision L6, which is Lakshit's. **(5)** `ten_input_gate.py`: also count zero-extent dims in graph inputs/outputs and initializers; print ORT's graph-optimization level | Kernel ONNX export = high OOM risk for a copy of what torch already computes. Single-file models remove the `.data` pairing hazard. The old onnx/ORT pins existed only for Aditya's local QAIRT SDK, which this track doesn't use | — |
+| L6 | 2026-10-24 | Pin `--qairt_version 2.51` on **all** compile and inference jobs for Phases 2–5. Phase 2 (FP32 model only) also passes `--qnn_options default_graph_htp_precision=FLOAT16` on its profile/inference jobs | `hub.get_frameworks()` on 2026-10-24 lists QAIRT 2.45, 2.50 (`default`), 2.51 (`latest`, 2.51.0.260929181845). 2.51 is the same build Aditya used locally (2.51.0.260929), which removes the SDK version as a confounder in the SNPE-vs-QNN question. Pinning also keeps Phases 2–5 on one version when AI Hub moves `default`. FLOAT16: per the AI Hub options table, if no precision is set "the QNN HTP backend assumes that the client expects to run a quantized network"; with FLOAT16 it "will convert user provided float32 inputs to float16 and execute the graph with float16 math" (same semantics as S1, doc 16 bug 10). (The env-upgrade decision earlier reserved as "L6" never became necessary) | — |
 
 ## Live log (append-only; newest at bottom)
 
@@ -615,3 +619,76 @@ URL · device · QAIRT · result (numbers) · verbatim error if any · plain-lan
   measurement. The fast "prefix-sum" version agrees with the original slow step-by-step
   version to 7–8 decimal places on every test picture; it's the same dish cooked a quicker
   way. Next is Phase 2: run this exact file on the cloud S26.
+
+**2026-10-24 · Phase 2 · AI Hub FP32 baseline → Gate G2 PASS**
+- Script: `2_qnn_hardware_deployment/aihub/run_fp32_baseline.py` (approved with L6 + Lakshit's
+  fixes 3–5: latency breakdown, non-NPU layer list, tolerant float32 check). Run in env
+  `rwkv` (qai-hub 0.56.0). Total wall 9 min 54 s. Outputs in `~/rwkv-work/hub_outputs/phase2/`
+  (`summary.json`, `profile_{1,2}.json`, `device_outputs.npz`, `ort_fp32_outputs.npz`, the
+  compiled `.dlc`, and per-job logs).
+- Device `Samsung Galaxy S26`. The runtime log confirms: `Detected Qualcomm SOC=SM8850. SOC
+  Model=87, Hexagon arch=81, supports QNN=true, unsigned PDs=true, fp16=true`.
+  QAIRT **2.51.0.260929181845**.
+  Model `vrwkv_tiny_cumsum.onnx` sha256 be5a6404…dc26 → AI Hub model `mnjxpe0dx`.
+- Options: compile `--target_runtime qnn_dlc --qairt_version 2.51`; profile/inference
+  `--qnn_options default_graph_htp_precision=FLOAT16 --qairt_version 2.51`. FP16 execution is
+  confirmed by HTP fp16 kernels in the prepare log (`q::fp16AddConcatReplace`,
+  `q::layernorm_fp16_normvals_placeholder`).
+
+  | Step | AI Hub job | Result |
+  |---|---|---|
+  | Compile | [jp2d0zq65](https://workbench.aihub.qualcomm.com/jobs/jp2d0zq65/) | SUCCESS → target model `mq24jwy90` (DLC 28.2 MB, graph `graph_exu4cf2c`) |
+  | Profile #1 (real frame 0, 100 iterations) | [jp8r0klqg](https://workbench.aihub.qualcomm.com/jobs/jp8r0klqg/) | SUCCESS |
+  | Profile #2 (same) | [j56me0knp](https://workbench.aihub.qualcomm.com/jobs/j56me0knp/) | SUCCESS |
+  | Inference, 50 held-out frames | [jp37vrymg](https://workbench.aihub.qualcomm.com/jobs/jp37vrymg/) | SUCCESS |
+
+- **Layout check (doc 16 bug 4): PASS.** ONNX `input [1,3,224,224]` → `features [1,192,14,14]`;
+  DLC `input [1,3,224,224] float32` → `output_0 [1,192,14,14] float32`. Same shapes, order and
+  dtypes, no transpose. AI Hub renamed the output to `output_0`, which is expected.
+- **Latency (ms; AI Hub `estimated_inference_time` + our stats over `all_inference_times`):**
+
+  | Run | estimated | mean | min | median | p90 | max | iterations | inference peak memory | first load |
+  |---|---|---|---|---|---|---|---|---|---|
+  | #1 | **4.763** | 4.796 | 4.763 | 4.784 | 4.805 | 5.581 | 100 | 16 KB – 234 MB (range); estimated 198 MB | 4,369 ms |
+  | #2 | **4.751** | 4.795 | 4.751 | 4.780 | 4.816 | 5.624 | 100 | 12 KB – 234 MB (range) | — |
+
+  Repeatability gap 0.3% (limit 10%): PASS.
+- **Compute units: NPU 2,462 / 2,462 in both runs; GPU 0, CPU 0; no non-NPU layers.**
+- **Accuracy (50 held-out real frames, device vs local ORT 1.19.2 FP32): mean cos 0.999995,
+  min 0.999981 (frame_023), max 0.999998; all outputs finite.** Max abs diff 0.145 (frame_000,
+  where max|y| = 12.5, i.e. ~1.2% of peak); mean |diff| 4.7e-3. That is normal fp16 rounding.
+  For reference, Aditya's FP32 on SNPE: 0.999995 / min 0.99998.
+- **Gate G2: PASS** (compiles · 100% NPU · mean cos ≥ 0.99 · all finite).
+- **Latency breakdown (for Phase 5).** AI Hub reports `execution_time = 0` for every layer of
+  this QNN DLC profile; only `execution_cycles` is filled (1,587 of 2,462 layers non-zero,
+  ~5.94e7 cycles in total). The layer `type` field is generic (`node` for 2,263 layers), so the
+  op is parsed from the layer name. My first `latency_breakdown()` grouped by time and `type`
+  and so came out empty. It was fixed (cycles fallback + op from name) and re-run offline with
+  `--reanalyze` on the saved profiles, with no new jobs (pre-fix summary kept as
+  `summary.orig.json`). **Cycle shares are indicative only**: 5.94e7 cycles in 4.76 ms cannot
+  be one serial clock, so cycles overlap across HW threads and don't add up to wall time.
+  Profile #1, share of cycles by op:
+  mul 25.3% (264) · **sigmoid 20.4% (24 layers, ~0.5 M cycles each; the top 15 slowest
+  layers are all sigmoids)** · matmul 10.5% (24) · sub 10.0% (168) · add 7.2% (217) ·
+  exp 6.7% (84) · transpose 5.1% (312) · scatternd_concat 2.5% (192) · layer_norm 2.0% (26) ·
+  slice 2.0% (180) · div 2.0% (12) · linear 1.6% (84). Profile #2 matches within 0.1 pt.
+  The Q-shift data movement (transpose + scatternd_concat + slice) is ~9.6% of cycles.
+- **Surprising, flagged for Lakshit (no interpretation yet):** 4.76 ms for 2,462 NPU layers is
+  ~1.9 µs per layer on average. S1 measured ~21 µs/op on the OnePlus 15R via SNPE (64.5 ms for
+  the same 2,288-node graph). Per the comparability rules these absolute numbers are **not
+  comparable**: different SoC (SM8850 vs SM8845) and different runtime (QNN DLC vs SNPE).
+  But a 13.5× gap is far larger than the SoC difference alone would suggest. It raises the
+  possibility that S1's "dispatch floor" was largely an SNPE-runtime property. Only the Phase
+  6 run on the 15R can separate device from runtime. This matters for Phase 4 (D1) and Phase 5
+  (fusion priorities): on this runtime the Q-shift chains are a small share of cycles, while
+  the 24 sigmoids are the single biggest item.
+- Other notes: the runtime logs carry repeated `fastrpc … Error: 0x14: … domains request failed`
+  lines, but every job succeeded and the outputs are correct. These look like domain-discovery
+  messages logged at debug/info level; not investigated. First load is 4.4 s (on-device HTP
+  graph preparation of the DLC); a context binary would avoid that for deployment.
+- Plain language: the cloud phone runs the full-precision model entirely on its AI chip in
+  under 5 ms per frame, gives the same answers as the laptop to 5–6 decimal places on all 50
+  real pictures, and gave the same time twice. That's our yardstick for Phase 3. The
+  surprise is the speed. Imagine a kitchen where each order took 21 µs of paperwork; here it
+  takes ~2 µs. We can't yet tell whether that's the kitchen (the phone) or the paperwork
+  system (SNPE vs QNN), and that is exactly the question this track was set up to answer.
