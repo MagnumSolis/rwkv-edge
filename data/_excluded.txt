@@ -9,3 +9,6 @@
 89 2605.00883 face-swap generation survey
 91 2607.20564 proactive defense
 96 2209.00233 human motion transfer generation
+108 2609.28095 T2V motion generation
+119 2507.06830 physics-grounded generation
+120 2509.21119 camera-controlled generation
