@@ -10,7 +10,7 @@
 |---|---|---|
 | M0 | This doc (pre-registration) + RESUME.md | DONE 2026-10-24 |
 | M1 | Data generator + Gate G-D + gallery | DONE 2026-10-24: **G-D PASS** (0 failures, ~11k sequences, bit-identical rebuild) |
-| M2 | Seed 0 trained + Gate G-T + weights committed | TODO |
+| M2 | Seed 0 trained + Gate G-T + weights committed | DONE 2026-10-24: **G-T PASS** (val MSE 0.262 × copy-last) |
 | M3 | Seeds 1, 2 trained + Gate G-T + weights committed | TODO |
 | M4 | Scoring, evaluation, verdict, plots | TODO |
 | F1 | D6 follow-up (textured background), only after Lakshit's go-ahead | NOT STARTED |
@@ -275,3 +275,25 @@ Each entry gives the date, command, settings, numbers, and a plain-language mean
 - **Plain language:** the "physics lab" works. Real digits move like billiard balls in a box.
   Each kind of fake breaks exactly the rule it should, at exactly the moment it should, and
   nothing else. We can now train on the honest ones.
+
+### 2026-10-24 — M2: seed 0 trained → Gate G-T **PASS**
+- **Command:** `python3 train.py --seed 0`, run 7 times in the foreground. Each run stopped itself
+  at 8 min and saved a checkpoint; the next run resumed it.
+- **Settings:**
+  - model: 105,185 parameters;
+  - training: Adam, learning rate 1e-3, batch 32, 6000 steps, honest sequences only (generated
+    fresh, train digit pool);
+  - speed: ~0.47 s/step.
+- **Validation** (512 honest val sequences, frames 3–19, MSE):
+
+  | step | 500 | 1000 | 2000 | 3000 | 4000 | 5000 | 6000 |
+  |---|---|---|---|---|---|---|---|
+  | model MSE | 0.0260 | 0.0128 | 0.0104 | 0.0093 | 0.0085 | 0.0080 | **0.00776** |
+  | ratio to copy-last (0.02956) | 0.881 | 0.434 | 0.353 | 0.316 | 0.288 | 0.270 | **0.262** |
+- **Gate G-T** needs a ratio ≤ 0.70. Result: **0.262, PASS**. The curve is still slowly improving
+  but has flattened (0.270 → 0.262 over the last 1000 steps). As pre-registered, we use the
+  final checkpoint with no early stopping.
+- **Weights:** `results/weights/seed0.pt` (0.43 MB, D7). Log: `results/train_seed0.json`.
+- **Plain language:** "copy the previous frame" is the lazy guess. The model's guesses are
+  about 4× better than that, so it has genuinely learned how digits glide and bounce. It has
+  never seen a fake.

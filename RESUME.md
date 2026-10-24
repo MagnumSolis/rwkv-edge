@@ -5,14 +5,17 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 
 ## Done
 - M0 (2026-10-24): doc 18 pre-registration + this file.
+- M2 (2026-10-24): seed 0 trained, G-T PASS (ratio 0.262), weights committed.
 - M1 (2026-10-24): generator + Gate G-D PASS; data in ~/hofar-work/data (rebuild: `python3 check_data.py`, ~1 min).
 
 ## Running
 - nothing
 
 ## Exact next command
-- M2: write model.py + train.py, then (foreground, repeat until DONE):
-  `cd /home/user/rwkv-edge/3_sop_physics_engine/hypothesis_test && python3 train.py --seed 0`
+- M3: (foreground, repeat each until DONE; ~7 chunks per seed)
+  `cd /home/user/rwkv-edge/3_sop_physics_engine/hypothesis_test && python3 train.py --seed 1` then `--seed 2`
+- M4: `python3 score.py --seed S` for S in 0 1 2, then `python3 evaluate.py`
+  (if ~/hofar-work/data is gone after a VM reclaim: `python3 check_data.py` first, ~1 min)
 
 ## Open questions
 - none. After M4: report the verdict and WAIT for Lakshit before starting the D6 follow-up.
