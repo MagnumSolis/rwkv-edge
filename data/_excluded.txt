@@ -2,3 +2,7 @@
 30 2608.06231 EmoWorld generation
 35 2408.12590 xGen-VideoSyn T2V generation
 42 2507.18046 scene-transition generation
+50 2204.12347 adversarial attack on face swapping (not detection)
+58 2404.13914 speech deepfake survey (audio only)
+60 2411.14798 proactive watermark
+73 2503.18678 proactive identity cloaking
