@@ -37,3 +37,4 @@
 258 2609.24155 robot visuomotor policy
 259 2609.32175 3DGS driving refinement
 260 2609.35673 image retouching tool params
+284 2412.11441 diffusion backdoor attack
