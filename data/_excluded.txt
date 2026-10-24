@@ -12,3 +12,7 @@
 108 2609.28095 T2V motion generation
 119 2507.06830 physics-grounded generation
 120 2509.21119 camera-controlled generation
+126 2308.16041 talking-head generation survey
+128 2603.29092 video editing generation
+134 2502.03207 controllable video generation
+132 2609.29603 VR motion watermark authentication
