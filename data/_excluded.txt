@@ -1,0 +1,4 @@
+28 2309.16429 audio-to-video generation
+30 2608.06231 EmoWorld generation
+35 2408.12590 xGen-VideoSyn T2V generation
+42 2507.18046 scene-transition generation

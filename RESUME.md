@@ -2,6 +2,6 @@
 Done: preflight PASS; plan approved (+5 amendments); scripts/lit_queries.py, scripts/lit_fetch.py; dry run of 44 queries (Q45 added for rPPG, since Q19 returned only 8); full fetch complete -> data/arxiv_raw.jsonl.gz (2,601 unique arXiv IDs pooled, 45 queries; per-query counts in data/arxiv_query_log.json).
 Running: nothing.
 Selection done: scripts/lit_select.py -> 287 candidates in scratchpad (copy: data/_cand_order.jsonl, reading order). Batches of 25 read by hand; helper scripts/lit_append.py.
-Last finished batch: 1 (candidate idx 0-24; CSV rows 25).
-Next command: print candidate idx 25-49 from data/_cand_order.jsonl, read, write batch JSON, `python3 -I scripts/lit_append.py <json>`.
+Last finished batch: 2 (candidate idx 25-49; dropped off-topic idx 28,30,35,42; CSV rows 46).
+Next command: print candidate idx 50-74 from data/_cand_order.jsonl, read, write batch JSON, `python3 -I scripts/lit_append.py <json>`.
 Open questions: none.
