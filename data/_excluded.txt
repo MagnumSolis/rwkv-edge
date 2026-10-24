@@ -29,3 +29,5 @@
 204 2504.15612 hyperspectral Mamba
 208 2605.26546 GUI agent inference
 216 2502.16124 zero-input AI framework
+244 2607.09803 LLM self-correction theory
+245 2608.12951 audio synthesis
