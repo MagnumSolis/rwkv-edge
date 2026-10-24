@@ -18,8 +18,8 @@ stronger MLEE report, and the route difference directly tests the main open ques
 
 | Phase | What | Status |
 |---|---|---|
-| 0 | Environment: WSL2 + Claude Code + conda env + AI Hub token | TODO |
-| 1 | Rebuild the model chain locally (export → simplify → cleanup → gate) + real frames | TODO |
+| 0 | Environment: WSL2 + Claude Code + conda env + AI Hub token | DONE: Gate E0 PASS (2026-10-24): imports OK, 5 Hexagon v81 devices; target = Samsung Galaxy S26 (L4) |
+| 1 | Rebuild the model chain locally (export → simplify → cleanup → gate) + real frames | PROPOSED: plan in §Phase 1 — proposal (awaiting approval); nothing run |
 | 2 | AI Hub FP32 baseline on a hosted v81 device (latency + device cosine) | TODO |
 | 3 | Quantize on AI Hub: w8a8 (collapse control) and w8a16 (the decisive test) | TODO |
 | 4 | Decision D1: interpret, write up the finding | TODO |
@@ -78,6 +78,282 @@ Reproduce Aditya's cumsum model from source (doc 14 §8):
 
 **Gate G1:** export cosine ≥ 0.9999; 10-input gate PASS; node census recorded; frame sets
 built with manifests.
+
+## Phase 1 — proposal (awaiting approval)
+
+**Status: awaiting Lakshit's approval. Nothing below has been run.**
+
+Artifacts go in `~/rwkv-work/onnx/`, logs in `~/rwkv-work/logs/` (new). Every heavy command
+runs under `/usr/bin/time -v … 2>&1 | tee <log>`, so peak RAM and wall time are recorded.
+
+### P1.1 Export (env `rwkv-export`: torch 2.14.1, onnx 1.23.2, ORT 1.30.0)
+
+In torch 2.14, `torch.onnx.export` defaults to `dynamo=True` and `external_data=True`, so each
+export writes `X.onnx` + `X.onnx.data`. The two files must always travel together.
+
+```bash
+cd ~/rwkv-edge && conda activate rwkv-export && mkdir -p ~/rwkv-work/logs
+# cumsum graph (the deliverable). Gate G1a = the script's own torch-vs-ORT cosine >= 0.9999
+/usr/bin/time -v python 1_mlee_quantization/export_onnx.py --wkv cumsum \
+  --vrwkv_repo ~/rwkv-work/Vision-RWKV --ckpt ~/rwkv-work/ckpt/vrwkv_t_in1k_224.pth \
+  --out ~/rwkv-work/onnx/vrwkv_tiny_cumsum_raw.onnx 2>&1 | tee ~/rwkv-work/logs/p1_export_cumsum.log
+# kernel graph (original unrolled = reference for the Tier-1 gate). Runs alone, after the cumsum export
+/usr/bin/time -v python 1_mlee_quantization/export_onnx.py --wkv kernel \
+  --vrwkv_repo ~/rwkv-work/Vision-RWKV --ckpt ~/rwkv-work/ckpt/vrwkv_t_in1k_224.pth \
+  --out ~/rwkv-work/onnx/vrwkv_tiny_kernel_raw.onnx 2>&1 | tee ~/rwkv-work/logs/p1_export_kernel.log
+```
+
+STOP if an export crashes or its cosine is below 0.9999. `export_onnx.py` is not patched
+without approval.
+
+### P1.2 IR-version / opset hand-off check (rwkv-export → rwkv): STOP gate
+
+Measured limits: env `rwkv` = onnx 1.16.1 (`onnx.IR_VERSION` = **10**, max ai.onnx opset
+**21**) + ORT 1.19.2 (IR ≤ 10, opset ≤ 21). Env `rwkv-export` = onnx 1.23.2 (`IR_VERSION` =
+**14**). This is a real risk: AGENTS.md pitfall 2 already mentions an "ir_version 14" model.
+Also, `rewrite_static_qshift.py` calls `onnx.checker.check_model`, which rejects IR > 10 under
+onnx 1.16.1.
+
+(a) Producer side (`rwkv-export`), both raw files: print `ir_version`, every `opset_import`
+(domain:version), `len(model.functions)`, producer name/version, node count, and whether the
+initializers are external.
+
+(b) Consumer side (`rwkv`), both raw files:
+
+```python
+import onnx, onnxruntime as ort, numpy as np
+m = onnx.load(p)                                   # pulls X.onnx.data
+print(m.ir_version, [(o.domain or "ai.onnx", o.version) for o in m.opset_import])
+onnx.checker.check_model(p)                        # path form (external data)
+s = ort.InferenceSession(p, providers=["CPUExecutionProvider"])
+y = s.run(None, {"input": np.zeros((1, 3, 224, 224), np.float32)})[0]
+assert y.shape == (1, 192, 14, 14)
+```
+
+PASS requires all of: ir_version ≤ 10, ai.onnx opset ≤ 21, no custom domain without a local
+function, the checker passes, and the ORT session builds and runs. **On any failure: STOP,
+log the verbatim error here and report. No IR rewriting, no re-export, no env upgrade
+without Lakshit's decision.**
+
+### P1.3 Simplify + cleanup (env `rwkv`; order from doc 14 §8 + the `rewrite_static_qshift.py` docstring + doc 10 §Static-rewrite)
+
+```bash
+conda activate rwkv; cd ~/rwkv-work/onnx
+onnxsim vrwkv_tiny_cumsum_raw.onnx vrwkv_tiny_cumsum_sim.onnx                 2>&1 | tee ../logs/p1_sim.log
+python ~/rwkv-edge/1_mlee_quantization/rewrite_static_qshift.py \
+       vrwkv_tiny_cumsum_sim.onnx vrwkv_tiny_cumsum_static_raw.onnx           2>&1 | tee ../logs/p1_rewrite.log
+onnxsim vrwkv_tiny_cumsum_static_raw.onnx vrwkv_tiny_cumsum.onnx              2>&1 | tee ../logs/p1_sim2.log
+```
+
+What the rewrite does: empty (no-op) ScatterND → Identity (doc 16 bug 2), and contiguous
+ScatterND → Slice+Concat. The second onnxsim pass removes the Identities and the dead
+empty-slice chains. The node census is recorded at every stage (raw / sim / static_raw /
+final), because the docs don't say at which stage Aditya counted 2,288. STOP if the final
+count ≠ 2,288 or a rewrite assert fires. The kernel model is not simplified (only ORT runs
+it), which saves RAM.
+
+### P1.4 Gates (env `rwkv`, new `1_mlee_quantization/gates/ten_input_gate.py`)
+
+| Gate | REF | CAND | Pass |
+|---|---|---|---|
+| G1b onnxsim equivalence | cumsum_raw | cumsum_sim | min cos ≥ 0.99999 |
+| G1c cleanup equivalence | cumsum_sim | cumsum (final) | min cos ≥ 0.99999, ScatterND = 0, zero-extent = 0 |
+| G1d Tier-1 | kernel_raw | cumsum (final) | min cos ≥ 0.99999 (Aditya: 0.99999988, max abs 7.4e-3) |
+
+### P1.5 Real frames (env `rwkv`, network; offsets from doc 10 §Front C)
+
+```bash
+python 2_qnn_hardware_deployment/build_real_frames.py --num 200 --out ~/rwkv-work/frames/real_calib
+python 2_qnn_hardware_deployment/build_real_frames.py --num 50 --base_offset 125 --stride 1000 \
+       --out ~/rwkv-work/frames/real_bench
+```
+
+Then check: 200 / 50 files of 602,112 B each, offsets disjoint (calib = 0, 250, … 49,750;
+bench = 125 + 1000k, never a multiple of 250), license recorded in both manifests. Frames
+stay NCHW float32.
+
+### P1.6 Log + commit
+
+This doc gets: versions, the sha256 of every .onnx, censuses, gate tables, peak RAM and wall
+times, and a plain-language note. Commit doc 17 + `gates/ten_input_gate.py` (source only);
+push on Lakshit's OK. **Gate G1** = P1.1 cosine + P1.2 + P1.4 all PASS + frame sets built.
+
+### P1.7 `1_mlee_quantization/gates/ten_input_gate.py` (for review before it is written)
+
+```python
+#!/usr/bin/env python3
+"""10-input ORT equivalence gate (doc 17 working rule 1).
+
+Compares two ONNX models in onnxruntime (CPU) on ten fixed, diverse
+1x3x224x224 float32 inputs and prints per-input cosine + max abs diff.
+PASS iff every output is finite and min cosine >= --threshold (0.99999).
+
+Re-created from the spec in doc 10 §Step 5 (Aditya's ~/qnn/gate/*.py were
+never committed): gaussian, uniform, wide gaussian, narrow gaussian,
+half-normal, U[0,1], constant, structured half-plane, gradient ramp,
+mixture; numpy rng seed 123. The original's distribution parameters were
+not recorded, so the ones in make_inputs() are this track's definition and
+must not change once the first gate result is logged in doc 17.
+
+Also prints a census of both models (node count, op counts, zero-extent
+tensors -- doc 16 bug 2) so every gate run records it.
+
+Usage (env rwkv):
+    python 1_mlee_quantization/gates/ten_input_gate.py REF.onnx CAND.onnx \
+        [--threshold 0.99999] [--json result.json]
+Exit code: 0 PASS, 1 FAIL.
+"""
+import argparse
+import hashlib
+import json
+import sys
+from collections import Counter
+
+import numpy as np
+import onnx
+import onnxruntime as ort
+
+SEED = 123
+SHAPE = (1, 3, 224, 224)
+
+
+def make_inputs(seed=SEED):
+    """Ten named inputs, drawn in this fixed order from one rng."""
+    rng = np.random.default_rng(seed)
+    w = SHAPE[3]
+    half_plane = np.ones(SHAPE)
+    half_plane[..., w // 2:] = -1.0
+    xs = {}
+    xs["gaussian"] = rng.normal(0.0, 1.0, SHAPE)
+    xs["uniform"] = rng.uniform(-1.0, 1.0, SHAPE)
+    xs["wide_gaussian"] = rng.normal(0.0, 3.0, SHAPE)
+    xs["narrow_gaussian"] = rng.normal(0.0, 0.1, SHAPE)
+    xs["half_normal"] = np.abs(rng.normal(0.0, 1.0, SHAPE))
+    xs["u01"] = rng.uniform(0.0, 1.0, SHAPE)
+    xs["constant"] = np.full(SHAPE, 0.5)
+    xs["half_plane"] = half_plane
+    xs["gradient_ramp"] = np.broadcast_to(np.linspace(-2.0, 2.0, w), SHAPE)
+    pick = rng.random(SHAPE) < 0.5
+    xs["mixture"] = np.where(pick, rng.normal(-1.0, 0.5, SHAPE),
+                             rng.normal(1.0, 0.5, SHAPE))
+    return {k: np.ascontiguousarray(v, dtype=np.float32) for k, v in xs.items()}
+
+
+def census(path):
+    m = onnx.load(path)
+    inferred = onnx.shape_inference.infer_shapes(m)
+    zero = [v.name for v in inferred.graph.value_info
+            if any(d.HasField("dim_value") and d.dim_value == 0
+                   for d in v.type.tensor_type.shape.dim)]
+    with open(path, "rb") as f:
+        sha = hashlib.sha256(f.read()).hexdigest()
+    return {"path": path, "sha256": sha, "ir_version": m.ir_version,
+            "opsets": {o.domain or "ai.onnx": o.version for o in m.opset_import},
+            "nodes": len(m.graph.node),
+            "ops": dict(Counter(n.op_type for n in m.graph.node).most_common()),
+            "zero_extent_tensors": len(zero)}
+
+
+def run_all(path, inputs):
+    """Run every input through one model; the session is freed on return."""
+    sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    in_meta = sess.get_inputs()
+    assert len(in_meta) == 1 and list(in_meta[0].shape) == list(SHAPE), \
+        (path, [(i.name, i.shape) for i in in_meta])
+    name = in_meta[0].name
+    outs = {k: sess.run(None, {name: x}) for k, x in inputs.items()}
+    return outs, [(o.name, o.shape) for o in sess.get_outputs()]
+
+
+def cosine(a, b):
+    a = a.astype(np.float64).ravel()
+    b = b.astype(np.float64).ravel()
+    return float(np.dot(a, b) / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-30))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("ref")
+    p.add_argument("cand")
+    p.add_argument("--threshold", type=float, default=0.99999)
+    p.add_argument("--json", help="write the full result here")
+    args = p.parse_args()
+
+    print(f"[info] onnx {onnx.__version__}  onnxruntime {ort.__version__}  seed {SEED}")
+    cens = {"ref": census(args.ref), "cand": census(args.cand)}
+    for role, c in cens.items():
+        print(f"[census] {role}: {c['nodes']} nodes  ir={c['ir_version']}  "
+              f"opsets={c['opsets']}  zero-extent={c['zero_extent_tensors']}  "
+              f"sha256={c['sha256'][:16]}")
+        print(f"[census] {role} ops: {c['ops']}")
+
+    inputs = make_inputs()
+    ref_out, ref_meta = run_all(args.ref, inputs)
+    cand_out, cand_meta = run_all(args.cand, inputs)
+    if ref_meta != cand_meta:
+        sys.exit(f"[error] output signature mismatch: {ref_meta} vs {cand_meta}")
+
+    rows = []
+    for k in inputs:
+        for (oname, _), a, b in zip(ref_meta, ref_out[k], cand_out[k]):
+            row = {"input": k, "output": oname, "cosine": cosine(a, b),
+                   "max_abs_diff": float(np.abs(a.astype(np.float64) - b).max()),
+                   "finite": bool(np.isfinite(a).all() and np.isfinite(b).all())}
+            rows.append(row)
+            print(f"[gate] {k:16s} {oname}: cosine={row['cosine']:.8f}  "
+                  f"max_abs_diff={row['max_abs_diff']:.3e}  finite={row['finite']}")
+
+    cos = [r["cosine"] for r in rows]
+    passed = all(r["finite"] for r in rows) and min(cos) >= args.threshold
+    verdict = "PASS" if passed else "FAIL"
+    print(f"[gate] mean cosine {np.mean(cos):.8f}  min {min(cos):.8f}  "
+          f"max abs diff {max(r['max_abs_diff'] for r in rows):.3e}  "
+          f"threshold {args.threshold}  -> {verdict}")
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump({"verdict": verdict, "threshold": args.threshold, "seed": SEED,
+                       "census": cens, "rows": rows}, f, indent=2)
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+Design choices to review: (1) the distribution parameters (σ=3 wide, σ=0.1 narrow, constant
+0.5, ramp ±2, mixture N(±1, 0.5)) are new definitions, since the originals were not
+recorded. (2) The models run one after another, so only one ORT session is in RAM at a
+time. (3) The census is part of every gate run, which covers the "op-count census" in
+CLAUDE.md rule 1. (4) ORT's default graph optimizations are used.
+
+### P1.8 Memory / time
+
+WSL: 7.6 GiB RAM (6.7 GiB free when measured), 2 GiB swap, 20 vCPU. There is no
+`.wslconfig`, so WSL gets its default of ~50% of host RAM.
+
+| Step | Peak RAM (estimate) | Time (estimate) | Risk |
+|---|---|---|---|
+| cumsum export | 1–3 GB | 1–5 min | low |
+| kernel export (≈25k-node unrolled loop: 196 steps × 2 directions × 12 blocks; dynamo + onnxscript optimizer) | 3–7 GB | 10–40 min | **highest out-of-memory risk** |
+| hand-off checks | < 1.5 GB | < 1 min | low |
+| onnxsim ×2 + rewrite | 1–2 GB | 1–4 min | low |
+| gates (the kernel session is the largest) | 1–2.5 GB | 1–5 min | low |
+| frames | < 0.5 GB | 5–15 min (the HF API is flaky; the script retries with backoff) | network |
+
+These are estimates; measured peak RAM and wall times replace them in the live log.
+
+**WSL out-of-memory fallback** (exit 137 / `Killed`, or the shell freezes): STOP, record the
+verbatim output and the last RAM reading, and report. The options are Lakshit's call:
+(1) close Windows-side apps and retry once. (2) Lakshit creates `C:\Users\<you>\.wslconfig`
+with `[wsl2]` / `memory=12GB` / `swap=16GB`, runs `wsl --shutdown` in PowerShell, and
+retries. (3) Any exporter change (`optimize=False`, or the legacy `dynamo=False` path for the
+kernel reference only) modifies `export_onnx.py`, so it needs a written spec first. Nothing
+runs in parallel with the kernel export.
+
+### P1.9 STOP points
+
+Export crash or cosine < 0.9999 · hand-off check failure · rewrite assert · final node count
+≠ 2,288 · any gate FAIL · out of memory · any frame-set check failure.
 
 ## Phase 2 — AI Hub FP32 baseline
 
@@ -158,12 +434,15 @@ pipelined under the NPU frame time.
 
 | Item | Version / value |
 |---|---|
-| Windows / WSL distro | |
-| Python | |
-| torch / onnx / onnxruntime / onnxsim | |
-| qai-hub | |
-| AI Hub device used | |
-| Its Hexagon version / chipset | |
+| Windows / WSL distro | Windows 10.0.26200.9711 · WSL 2.7.11.0 · Ubuntu 24.04.4 LTS (kernel 6.18.33.2-microsoft-standard-WSL2) · 7.6 GiB RAM + 2 GiB swap, 20 vCPU |
+| Conda | Miniforge 26.7.2-0 (`~/miniforge3`, installer sha256 281b0ac7…4c05, verified against the GitHub release digest) |
+| Python | 3.11.17 (both envs) |
+| torch / onnx / onnxruntime / onnxsim | **env `rwkv-export`** (export only): torch 2.14.1+cpu, onnxscript 0.7.2, onnx 1.23.2, onnxruntime 1.30.0, numpy 1.26.4. **env `rwkv`** (everything else): onnx 1.16.1, onnxruntime 1.19.2, onnxsim 0.8.1, numpy 1.26.4, pillow 11.3.0, ml_dtypes 0.5.1. Full `pip freeze` in `~/rwkv-work/env-<name>.lock.txt` |
+| qai-hub | 0.56.0 (env `rwkv`) |
+| Vision-RWKV clone | OpenGVLab/Vision-RWKV @ `0e0e38a6fd4475ae3817e14420ab85fab08d9097` (2025-02-18) |
+| Checkpoint | `vrwkv_t_in1k_224.pth`, 24,697,663 B, sha256 `663f966ab9860e43809d6e9beffc53f090487ac414aaf4ef06c9624f774cf49f` (matches the HF LFS hash) |
+| AI Hub device used | `Samsung Galaxy S26` (exact qai-hub device name; Android 16). Decision L4 |
+| Its Hexagon version / chipset | `hexagon:v81` · `chipset:sm8850-ad` · `chipset:qualcomm-snapdragon-8-elite-gen5-for-galaxy` · `soc-model:87` · `htp-supports-fp16:true` |
 | QAIRT version reported by jobs | |
 
 ## Decisions
@@ -171,8 +450,54 @@ pipelined under the NPU frame time.
 | # | Date | Decision | Reasoning | Outcome |
 |---|---|---|---|---|
 | L1 | 2026-10-24 | Redo quantization independently on AI Hub cloud devices; one OnePlus confirmation at the end | No access to Aditya's laptop/phone; a second toolchain tests the SNPE-runtime hypothesis | — |
+| L2 | 2026-10-24 | Two conda envs: `rwkv-export` (torch 2.14.1 + onnxscript + onnx 1.23.2) for the export only; `rwkv` (doc 16's onnx 1.16.1 / ORT 1.19.2 / onnxsim 0.8.1 + qai-hub) for everything else. Python 3.11, numpy 1.26.4 in both | torch 2.14's dynamo exporter needs onnxscript, which needs onnx ≥1.17, so it can't share an env with onnx 1.16.1. This is the same split Aditya had (`torch` + `qnn` envs). Keeping doc 16's exact versions for onnxsim gives the best chance of reproducing the 2,288-node graph. numpy <2 because onnx 1.16.1 predates numpy-2 support | Both envs import clean, `pip check` clean |
+| L3 | 2026-10-24 | Add `ml_dtypes==0.5.1` to env `rwkv` | onnxsim 0.8.1 imports `ml_dtypes` (in `onnxsim/deepseek_fp8.py`) but does not declare it, so `import onnxsim` failed with `ModuleNotFoundError: No module named 'ml_dtypes'`. Packaging bug, not a model issue | Fixed |
+| L4 | 2026-10-24 | Target device for all Phase 2–5 jobs = `Samsung Galaxy S26` (the exact device name) | AI Hub lists no SM8845 / 8 Gen 5 / OnePlus device. All 5 v81 devices: `Samsung Galaxy S26`, `Samsung Galaxy S26+`, `Samsung Galaxy S26 Ultra`, `Samsung Galaxy S26 (Family)`, `Snapdragon X2 Elite CRD`. **Not the X2 Elite CRD:** a Windows laptop reference design (`os:windows`, `format:compute`, `chipset:sc8480xp`, `soc-model:88`), not a phone. **Not S26 (Family):** AI Hub may run each job on a different S26 model. The SoC is the same, but different phone bodies can sustain different clocks, which adds noise to the variant-vs-variant latency comparisons this track depends on. **Not S26+ / S26 Ultra:** same SoC, so no technical advantage. The base S26 is the closest phone class to the OnePlus 15R, and pinning one exact model is what matters. **Comparability:** the S26 reports `soc-model:87` (SM8850), while Aditya's SM8845 is socModel **97** (doc 16 §1). Same Hexagon **v81** generation, different SoC, so absolute latencies are **not comparable** (§Comparability rules); only variant-vs-variant on the S26 counts. Compiled binaries do not carry over either, so Phase 6 recompiles from ONNX for SM8845. If the S26 becomes unavailable, switch devices only together with a re-run of every baseline, and log it | — |
 
 ## Live log (append-only; newest at bottom)
 
 Format per entry: date · phase · what was run (command / job options) · AI Hub job ID +
 URL · device · QAIRT · result (numbers) · verbatim error if any · plain-language meaning.
+
+**2026-10-24 · Phase 0 · environment build (no AI Hub jobs yet)**
+- Miniforge: the `releases/latest` installer (26.9.4-0, 2 days old) ships no `.sha256` file
+  (`curl: (22) … 404`), so we used 26.7.2-0 instead (2026-09-08). Its installer was checked
+  against the SHA-256 digest from the GitHub release API: OK.
+- Created envs `rwkv` and `rwkv-export` (Decision L2). Import check:
+  - `rwkv-export`: torch 2.14.1+cpu (no CUDA), onnx 1.23.2, ORT 1.30.0, onnxscript 0.7.2,
+    and `torch.onnx.export` importable.
+  - `rwkv`: onnx 1.16.1, ORT 1.19.2, onnxsim 0.8.1, qai-hub 0.56.0. The first
+    `import onnxsim` failed: `ModuleNotFoundError: No module named 'ml_dtypes'`. Fixed by
+    adding ml_dtypes 0.5.1 (Decision L3).
+  - `pip check` is clean in both envs.
+- Created `~/rwkv-work/{ckpt,onnx,frames,hub_outputs}`, cloned Vision-RWKV @ 0e0e38a6, and
+  downloaded the checkpoint. Its sha256 matches Hugging Face's published hash.
+- Plain language: we have two separate toolboxes. One holds the newer tools needed to
+  *export* the model. The other holds exactly Aditya's tool versions for *processing* it,
+  so any difference later comes from the model work, not from the tools.
+- Gate E0: imports PASS. Device listing PENDING (Lakshit has to configure the AI Hub token).
+
+**2026-10-24 · Phase 0 · Gate E0 device listing · `hub.get_devices()` (qai-hub 0.56.0) · no job ID (a listing, not a job)**
+- Lakshit ran `qai-hub configure` himself; the token was never shown to or stored by Claude.
+- 78 devices listed. Hexagon census: v65 5, v66 8, v68 9, v69 8, v73 11, v75 6, v79 4,
+  **v81 5**, v85 2. Raw listing: `~/rwkv-work/hub_outputs/devices_2026-10-24.json`.
+- The 5 v81 devices, attribute strings verbatim:
+  - `Samsung Galaxy S26` / `Samsung Galaxy S26+` / `Samsung Galaxy S26 Ultra` /
+    `Samsung Galaxy S26 (Family)` (identical lists): `os:android, framework:tflite,
+    framework:onnx, abi:aarch64-android, vendor:samsung, format:phone,
+    chipset:qualcomm-snapdragon-8-elite-gen5-for-galaxy, chipset:sm8850-ad, hexagon:v81,
+    soc-model:87, htp-supports-fp16:true, htp-supports-weight-sharing:true, framework:qnn`
+  - `Snapdragon X2 Elite CRD`: `os:windows, format:compute, framework:onnx, vendor:qualcomm,
+    abi:aarch64-windows, chipset:qualcomm-snapdragon-x2-elite, chipset:sc8480xp, hexagon:v81,
+    soc-model:88, htp-supports-fp16:true, htp-supports-weight-sharing:true, framework:qnn`
+- SM8845 search over device names and attributes, case-insensitive, for `8845`, `8 gen 5`,
+  `gen 5`, `oneplus`, `8850`, `elite gen`: **no SM8845 / Snapdragon 8 Gen 5 / OnePlus 15R**.
+  The only hits were the S26 entries, the v85 `Snapdragon 8 Elite Gen 6 QRD` (`sm8950`) and
+  one labeling error on AI Hub's side: `Xiaomi Redmi Note 10 5G` tagged `vendor:oneplus`
+  (`sm6150-ac`, `hexagon:v66`). That one is irrelevant here.
+- Target chosen: `Samsung Galaxy S26` (Decision L4).
+- **Gate E0: PASS** (imports OK + at least one v81 device).
+- Plain language: the cloud has no copy of Aditya's exact phone. It does have a bigger
+  sibling built on the same NPU generation (v81). Think of the same engine design in a more
+  powerful car: we compare our model variants against each other in that one car, never its
+  lap times against Aditya's car.
