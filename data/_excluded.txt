@@ -6,3 +6,6 @@
 58 2404.13914 speech deepfake survey (audio only)
 60 2411.14798 proactive watermark
 73 2503.18678 proactive identity cloaking
+89 2605.00883 face-swap generation survey
+91 2607.20564 proactive defense
+96 2209.00233 human motion transfer generation
