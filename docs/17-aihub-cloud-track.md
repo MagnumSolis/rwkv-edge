@@ -19,7 +19,7 @@ stronger MLEE report, and the route difference directly tests the main open ques
 | Phase | What | Status |
 |---|---|---|
 | 0 | Environment: WSL2 + Claude Code + conda env + AI Hub token | DONE: Gate E0 PASS (2026-10-24): imports OK, 5 Hexagon v81 devices; target = Samsung Galaxy S26 (L4) |
-| 1 | Rebuild the model chain locally (export → simplify → cleanup → gate) + real frames | PROPOSED: plan in §Phase 1 — proposal (awaiting approval); nothing run |
+| 1 | Rebuild the model chain locally (export → simplify → cleanup → gate) + real frames | DONE: **Gate G1 PASS** (2026-10-24): 2,288 nodes, G1b/G1c bit-exact, G1d min cos 0.99999997, frames built |
 | 2 | AI Hub FP32 baseline on a hosted v81 device (latency + device cosine) | TODO |
 | 3 | Quantize on AI Hub: w8a8 (collapse control) and w8a16 (the decisive test) | TODO |
 | 4 | Decision D1: interpret, write up the finding | TODO |
@@ -81,7 +81,9 @@ built with manifests.
 
 ## Phase 1 — proposal (awaiting approval)
 
-**Status: awaiting Lakshit's approval. Nothing below has been run.**
+**Status: APPROVED 2026-10-24 with the changes in Decision L5 (kernel ONNX export replaced by a
+torch reference `.npz`; single-file models; extended stop report). Where L5 and the text
+below differ, L5 wins.**
 
 Artifacts go in `~/rwkv-work/onnx/`, logs in `~/rwkv-work/logs/` (new). Every heavy command
 runs under `/usr/bin/time -v … 2>&1 | tee <log>`, so peak RAM and wall time are recorded.
@@ -453,6 +455,7 @@ pipelined under the NPU frame time.
 | L2 | 2026-10-24 | Two conda envs: `rwkv-export` (torch 2.14.1 + onnxscript + onnx 1.23.2) for the export only; `rwkv` (doc 16's onnx 1.16.1 / ORT 1.19.2 / onnxsim 0.8.1 + qai-hub) for everything else. Python 3.11, numpy 1.26.4 in both | torch 2.14's dynamo exporter needs onnxscript, which needs onnx ≥1.17, so it can't share an env with onnx 1.16.1. This is the same split Aditya had (`torch` + `qnn` envs). Keeping doc 16's exact versions for onnxsim gives the best chance of reproducing the 2,288-node graph. numpy <2 because onnx 1.16.1 predates numpy-2 support | Both envs import clean, `pip check` clean |
 | L3 | 2026-10-24 | Add `ml_dtypes==0.5.1` to env `rwkv` | onnxsim 0.8.1 imports `ml_dtypes` (in `onnxsim/deepseek_fp8.py`) but does not declare it, so `import onnxsim` failed with `ModuleNotFoundError: No module named 'ml_dtypes'`. Packaging bug, not a model issue | Fixed |
 | L4 | 2026-10-24 | Target device for all Phase 2–5 jobs = `Samsung Galaxy S26` (the exact device name) | AI Hub lists no SM8845 / 8 Gen 5 / OnePlus device. All 5 v81 devices: `Samsung Galaxy S26`, `Samsung Galaxy S26+`, `Samsung Galaxy S26 Ultra`, `Samsung Galaxy S26 (Family)`, `Snapdragon X2 Elite CRD`. **Not the X2 Elite CRD:** a Windows laptop reference design (`os:windows`, `format:compute`, `chipset:sc8480xp`, `soc-model:88`), not a phone. **Not S26 (Family):** AI Hub may run each job on a different S26 model. The SoC is the same, but different phone bodies can sustain different clocks, which adds noise to the variant-vs-variant latency comparisons this track depends on. **Not S26+ / S26 Ultra:** same SoC, so no technical advantage. The base S26 is the closest phone class to the OnePlus 15R, and pinning one exact model is what matters. **Comparability:** the S26 reports `soc-model:87` (SM8850), while Aditya's SM8845 is socModel **97** (doc 16 §1). Same Hexagon **v81** generation, different SoC, so absolute latencies are **not comparable** (§Comparability rules); only variant-vs-variant on the S26 counts. Compiled binaries do not carry over either, so Phase 6 recompiles from ONNX for SM8845. If the S26 becomes unavailable, switch devices only together with a re-run of every baseline, and log it | — |
+| L5 | 2026-10-24 | Phase 1 proposal APPROVED with changes: **(1)** no kernel ONNX export. A new `gates/make_torch_reference.py` (env `rwkv-export`, same loader as `export_onnx.py`, `--wkv kernel`) runs the 10 inputs from `ten_input_gate.make_inputs()` (imported, not duplicated) in torch and saves outputs + input names + torch version + ckpt sha256 to `~/rwkv-work/onnx/torch_kernel_ref.npz`. `ten_input_gate.py` accepts REF as `.onnx` or that `.npz`. G1d = `torch_kernel_ref.npz` vs `vrwkv_tiny_cumsum.onnx`, min cos ≥ 0.99999. Code diffs shown to Lakshit before they run. **(2)** Every exported model becomes a single file right after export (env `rwkv-export`: `onnx.save(model, path, save_as_external_data=False)`, then delete `.onnx.data`). G1b–G1c cover the re-save. If anything refuses to save as a single file: STOP. The census sha256 is taken on the single `.onnx`. **(3)** Final node count ≠ 2,288 is still a STOP, reported with the full op-type histogram at every stage (raw / sim / static_raw / final) plus the torch + exporter versions. Equivalence gates decide correctness; node count matters for latency comparisons. **(4)** If the P1.2 hand-off fails: STOP, and also report (a) the export's exact IR version + opsets and (b) what IR/opset Qualcomm AI Hub accepts (from its docs or the qai-hub package's own checks; no jobs). Moving env `rwkv` to newer onnx/ORT would be decision L6, which is Lakshit's. **(5)** `ten_input_gate.py`: also count zero-extent dims in graph inputs/outputs and initializers; print ORT's graph-optimization level | Kernel ONNX export = high OOM risk for a copy of what torch already computes. Single-file models remove the `.data` pairing hazard. The old onnx/ORT pins existed only for Aditya's local QAIRT SDK, which this track doesn't use | — |
 
 ## Live log (append-only; newest at bottom)
 
@@ -501,3 +504,114 @@ URL · device · QAIRT · result (numbers) · verbatim error if any · plain-lan
   sibling built on the same NPU generation (v81). Think of the same engine design in a more
   powerful car: we compare our model variants against each other in that one car, never its
   lap times against Aditya's car.
+
+**2026-10-24 · Phase 1 · P1.1–P1.3 + P1.5 executed per L5; P1.4 waiting for Lakshit's review of the gate-script diffs**
+- Decision L5 recorded before anything ran. New scripts written but NOT yet run:
+  `1_mlee_quantization/gates/ten_input_gate.py` (approved P1.7 version + L5 changes: `.npz` REF,
+  wider zero-extent count, ORT opt level printed) and `gates/make_torch_reference.py`. Only
+  `py_compile` was run on them.
+- **P1.1 export (env `rwkv-export`, torch 2.14.1+cpu, dynamo exporter, onnxscript 0.7.2):**
+  `export_onnx.py --wkv cumsum` → exit 0. **G1a PASS:** `[verify] shape=(1, 192, 14, 14)
+  cosine=1.000000 max_abs_err=3.576279e-05`. Peak RSS 625 MB, wall 31 s.
+  - Expected warning, not a failure: torch emits opset 18 and then tries to down-convert to
+    the requested 17. That fails with `RuntimeError: … adapter_lookup: Assertion false failed:
+    No Adapter To Version $17 for Pad`, and torch says "The model was not modified", so the
+    model stays at opset 18. Same behavior as the `export_onnx.py` docstring describes.
+  - Producer side: `ir_version=10`, opsets `[('ai.onnx', 18)]`, functions 0,
+    producer `pytorch 2.14.1+cpu`, 2,432 nodes, 359 of 386 initializers external
+    (`.onnx` 3,241,076 B + `.onnx.data` 29,978,880 B).
+  - Kernel ONNX export dropped (L5).
+- **Single-file re-save (L5):** `onnx.save(m, p, save_as_external_data=False)` → 33,192,920 B,
+  0 external initializers left (peak RSS 150 MB, 0.2 s). The `.onnx.data` file was deleted.
+- **P1.2 hand-off check (env `rwkv`: onnx 1.16.1, IR_VERSION 10, max opset 21; ORT 1.19.2), run
+  after the `.data` deletion: PASS.** ir_version 10 ≤ 10, opset 18 ≤ 21, no custom domains,
+  `check_model` OK, the ORT session ran → (1, 192, 14, 14), finite. Peak RSS 186 MB, 0.5 s.
+  The feared IR-14 problem did not happen: the dynamo exporter writes IR 10 for opset 18.
+- **P1.3 simplify + cleanup (env `rwkv`):** node census per stage
+
+  | Stage | File | Nodes | Size (B) | Peak RSS / wall |
+  |---|---|---|---|---|
+  | raw (single file) | `vrwkv_tiny_cumsum_raw.onnx` | 2,432 | 33,192,920 | (export) |
+  | onnxsim | `vrwkv_tiny_cumsum_sim.onnx` | 2,168 | 25,034,702 | 404 MB / 1.6 s |
+  | rewrite_static_qshift | `vrwkv_tiny_cumsum_static_raw.onnx` | 2,408 | 25,074,751 | 204 MB / 0.3 s |
+  | onnxsim #2 = **final** | `vrwkv_tiny_cumsum.onnx` | **2,288** | 24,981,043 | 345 MB / 1.2 s |
+
+  **Final node count = 2,288, matching Aditya exactly.** The rewrite reported `rewrote 216
+  ScatterND -> Slice+Concat` (24 empty → Identity, 192 contiguous → Slice+Concat; the
+  Identities disappear in onnxsim #2). Final graph: ScatterND 0, Transpose 410 (doc 10 also
+  says 410). Full histograms (`~/rwkv-work/logs/p1_stage_census.log`):
+  - raw: Transpose 554, Slice 372, Mul 252, Add 229, ScatterND 216, Sub 180, Reshape 86,
+    MatMul 84, Concat 84, Exp 84, ReduceMax 48, CumSum 48, ReduceSum 36, LayerNormalization 26,
+    Identity 24, Sigmoid 24, Pad 24, Max 24, Div 12, Relu 12, Pow 12, Conv 1
+  - sim: Transpose 434, Slice 252, Mul 252, Add 229, ScatterND 216, Sub 180, Reshape 86,
+    MatMul 84, Concat 84, Exp 84, ReduceMax 48, CumSum 48, ReduceSum 36, LayerNormalization 26,
+    Sigmoid 24, Pad 24, Max 24, Div 12, Relu 12, Pow 12, Conv 1
+  - static_raw: Slice 492, Transpose 434, Concat 276, Mul 252, Add 229, Sub 180, Reshape 86,
+    MatMul 84, Exp 84, ReduceMax 48, CumSum 48, ReduceSum 36, LayerNormalization 26,
+    Identity 24, Sigmoid 24, Pad 24, Max 24, Div 12, Relu 12, Pow 12, Conv 1
+  - final: Slice 420, Transpose 410, Concat 276, Mul 252, Add 229, Sub 180, Reshape 86,
+    MatMul 84, Exp 84, ReduceMax 48, CumSum 48, ReduceSum 36, LayerNormalization 26,
+    Sigmoid 24, Pad 24, Max 24, Div 12, Relu 12, Pow 12, Conv 1
+- **P1.5 real frames (env `rwkv`):** calibration 200 frames (stride 250; 181 classes; offsets
+  0..49,750; peak RSS 53 MB, 246 s) and held-out benchmark 50 frames (offset 125, stride
+  1000; 48 classes; offsets 125..49,125; 16 s). All files 602,112 B, NCHW float32 (1,3,224,224).
+  Offset overlap = ∅, no benchmark offset is a multiple of 250, and both manifests carry
+  `ImageNet Terms of Access (non-commercial research use)`. Class counts match doc 10 (181 / 48).
+  Run before P1.4 because it doesn't depend on the gate scripts.
+- **P1.4 (G1b / G1c / G1d) NOT RUN:** waiting for Lakshit to approve the two script diffs (L5).
+- Plain language: the recipe reproduced Aditya's model graph exactly (2,288 steps, the same
+  2,288 he had) on a different machine with newer tools, and both data sets are ready. What's
+  left is the "same answers?" checks, which need the two new checking scripts you asked to
+  see first.
+
+**2026-10-24 · Phase 1 · P1.4 gates + P1.6 → Gate G1 PASS**
+- Lakshit approved the script diffs with two fixes, both applied before anything ran:
+  (1) when REF is an `.npz`, `ten_input_gate.py` compares output **shapes only** and prints
+  both output names. `.onnx` vs `.onnx` keeps the full (name, shape) check.
+  (2) `make_torch_reference.py` calls `model.eval()` right after `load_vrwkv()` and asserts
+  that no module is in training mode. **`load_vrwkv()` already sets eval mode**
+  (`export_onnx.py:181`, `model.eval()` before returning), so the new call is an explicit
+  second safeguard. The assert passed.
+- **Torch reference** (env `rwkv-export`, torch 2.14.1+cpu, `--wkv kernel`): all 10 outputs
+  (1,192,14,14) and finite → `torch_kernel_ref.npz`. Peak RSS 317 MB, wall 3.0 s.
+- **Gates** (env `rwkv`: onnx 1.16.1, ORT 1.19.2, `ORT_ENABLE_ALL`, seed 123; logs + JSON at
+  `~/rwkv-work/logs/p1_gate_G1{b,c,d}.{log,json}`):
+
+  | Gate | REF → CAND | min cos | mean cos | max abs diff | Result | Peak RSS / wall |
+  |---|---|---|---|---|---|---|
+  | G1b onnxsim | raw (2,432) → sim (2,168) | 1.00000000 | 1.00000000 | **0.0** (bit-exact) | PASS | 229 MB / 1.3 s |
+  | G1c cleanup | sim (2,168) → final (2,288) | 1.00000000 | 1.00000000 | **0.0** (bit-exact) | PASS | 196 MB / 1.0 s |
+  | G1d Tier-1 | torch kernel → final cumsum ONNX | **0.99999997** | 0.99999999 | 5.041e-3 | PASS | 187 MB / 0.6 s |
+
+  G1d per input (two formulations, not a bit-exact rewrite; Aditya: min 0.99999988, max abs 7.4e-3):
+
+  | Input | cosine | max abs diff |
+  |---|---|---|
+  | gaussian | 0.99999999 | 3.052e-03 |
+  | uniform | 0.99999997 | 4.355e-03 |
+  | wide_gaussian | 1.00000000 | 1.153e-03 |
+  | narrow_gaussian | 0.99999999 | 2.600e-03 |
+  | half_normal | 0.99999998 | 5.041e-03 |
+  | u01 | 0.99999998 | 2.759e-03 |
+  | constant | 0.99999999 | 9.246e-04 |
+  | half_plane | 0.99999999 | 1.562e-03 |
+  | gradient_ramp | 0.99999999 | 1.839e-03 |
+  | mixture | 0.99999998 | 2.577e-03 |
+
+- **Zero-extent census:** raw and sim have 49, final has **0**. The 49 = 24 Slice outputs
+  `[1,0,14,14]` + 24 Transpose outputs `[0,1,14,14]` (the 48 empty Q-shift rolls behind doc
+  16 bug 2, the same count as doc 10) + 1 empty initializer `val_353` `[0,1]` (the shared
+  empty ScatterND index, visible now that L5 widened the census to initializers). The DLC
+  reader bug's trigger is gone from the final model.
+- **Artifacts (sha256, all single-file):** `vrwkv_tiny_cumsum_raw.onnx` d9bf47cf77ca7fca… ·
+  `vrwkv_tiny_cumsum_sim.onnx` 9e128362f7871ba5… · `vrwkv_tiny_cumsum_static_raw.onnx`
+  6c23d31b608d955b… · **`vrwkv_tiny_cumsum.onnx` be5a640479e46b155c5617aeca803b30674933ae02a94cc80e6a46e22603dc26**
+  (24,981,043 B; the Phase 2 input) · `torch_kernel_ref.npz` 5e1d6c2db2ee85c5… · frame manifests:
+  calib e6d8ae0f45c06336…, bench 6cec4e74dca65b22….
+- **Gate G1: PASS** (G1a export cosine 1.000000 · hand-off OK · G1b/G1c bit-exact · G1d ≥ 0.99999
+  on all 10 inputs · 2,288 nodes · frame sets built with manifests).
+- Plain language: three checks, three answers. Simplifying and cleaning the graph changed
+  nothing at all, down to the last bit, like re-typing a recipe without changing a
+  measurement. The fast "prefix-sum" version agrees with the original slow step-by-step
+  version to 7–8 decimal places on every test picture; it's the same dish cooked a quicker
+  way. Next is Phase 2: run this exact file on the cloud S26.
