@@ -19,3 +19,10 @@
 156 2512.10745 BP estimation from PPG wearable
 157 2408.16291 synthetic ECG/PPG generator
 164 2504.09132 PPG blind source separation (non-video)
+176 2412.06211 crack detection Mamba
+182 2505.00630 Mamba remote sensing survey
+184 2510.14516 porous media permeability
+185 2406.05757 Alzheimer MRI
+195 2608.17623 retinal OCT
+197 2501.04944 hyperspectral
+199 2501.14679 cortical surface
