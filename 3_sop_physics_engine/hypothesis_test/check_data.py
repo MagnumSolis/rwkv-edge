@@ -1,7 +1,10 @@
 """Gate G-D (doc 18 §6.1): build val+test sets, assert the generator obeys its spec, save a gallery.
 
     python3 check_data.py        # exits non-zero (and writes results/data_gate.json) on any failure
+    python3 check_data.py --mode fresh   # fresh test set (doc 18 §11) -> results/data_gate_fresh.json
+    python3 check_data.py --mode tex     # F3 textured val+test (D6, D11) -> results/data_gate_tex.json
 """
+import argparse
 import hashlib
 import json
 import os
@@ -147,19 +150,35 @@ def gallery(test, path):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", default="core", choices=["core", "fresh", "tex"])
+    mode = ap.parse_args().mode
     os.makedirs(C.DATA_DIR, exist_ok=True)
     os.makedirs(C.RESULTS, exist_ok=True)
+    # tag -> (split, RNG root); the test-role tag is last
+    plan = {"core": {"val": ("val", C.VAL_SEED), "test": ("test", C.TEST_SEED)},
+            "fresh": {"fresh": ("test", C.FRESH_TEST_SEED)},
+            "tex": {"tex_val": ("val", C.VAL_SEED), "tex_test": ("test", C.TEST_SEED)}}[mode]
+    test_tag = list(plan)[-1]
+    if mode == "tex":
+        gen.set_background("texture")
     t0 = time.time()
-    built = {sp: gen.build(sp) for sp in ("val", "test")}
+    built = {tag: gen.build(sp, seed=root) for tag, (sp, root) in plan.items()}
     t_build = time.time() - t0
-    rebuilt = gen.build("test", workers=2)          # determinism: different worker count
+    rebuilt = gen.build("test", workers=2, seed=plan[test_tag][1])   # determinism check
     fails = []
     stats = {k: [] for k in ("teleport_jump", "vchange_dspeed", "jitter_offsets",
                              "wrongrefl_err", "wrongrefl_err_indep")}
     checksums = {sp: sha(s) for sp, s in built.items()}
-    if sha(rebuilt) != checksums["test"]:
+    if sha(rebuilt) != checksums[test_tag]:
         fails.append("test set rebuild is not bit-identical")
     del rebuilt
+    cam_max = None
+    if mode == "tex":
+        # D11: no pan frame may sample outside the textured world (render also raises if it would)
+        cam_max = float(built[test_tag]["pan"]["extra2"].max())
+        if cam_max > C.TEX_CAM0 - 1:
+            fails.append(f"pan camera offset {cam_max:.1f} px exceeds world margin {C.TEX_CAM0 - 1}")
     for sp, sets in built.items():
         for name in ("real_base", "real_bounce", "ordinary", "valreal", "occlusion"):
             if name in sets:
@@ -172,21 +191,23 @@ def main():
             if not np.isfinite(d["frames"].astype(np.float32)).all():
                 fails.append(f"{sp}/{name} non-finite frames")
     # occlusion rule, recomputed from stored trajectories with images regenerated from RNG
-    occ = built["test"]["occlusion"]
-    occ["_imgs"] = [gen.occlusion(gen._rng(C.TEST_SEED, gen.G_OCC, i), gen.pools()["test"])[0]["imgs"]
-                    for i in range(len(occ["frames"]))]
+    occ = built[test_tag]["occlusion"]
+    occ["_imgs"] = [gen.occlusion(gen._rng(plan[test_tag][1], gen.G_OCC, i),
+                                  gen.pools()["test"])[0]["imgs"] for i in range(len(occ["frames"]))]
     occ_stats = {}
     occlusion_checks(occ, fails, occ_stats)
     del occ["_imgs"]
     for sp, sets in built.items():
         gen.save(sp, sets)
-    gallery(built["test"], os.path.join(C.RESULTS, "gallery.png"))
+    suffix = "" if mode == "core" else f"_{mode}"
+    if mode != "fresh":
+        gallery(built[test_tag], os.path.join(C.RESULTS, f"gallery{suffix}.png"))
 
     def q(x):
         x = np.asarray(x, float)
         return {"n": int(x.size), "min": float(x.min()), "mean": float(x.mean()), "max": float(x.max())}
     summary = {
-        "gate": "G-D", "pass": not fails, "n_failures": len(fails), "failures_head": fails[:20],
+        "gate": "G-D", "mode": mode, "pan_camera_offset_max_px": cam_max, "pass": not fails, "n_failures": len(fails), "failures_head": fails[:20],
         "build_seconds": round(t_build, 1), "checksums_sha256": checksums,
         "sizes": {sp: {k: int(len(v["frames"])) for k, v in s.items()} for sp, s in built.items()},
         "teleport_jump_px": q(stats["teleport_jump"]),
@@ -199,7 +220,7 @@ def main():
         "two_digit_share": {sp: {k: float((v["nd"] == 2).mean()) for k, v in s.items()}
                             for sp, s in built.items()},
     }
-    with open(os.path.join(C.RESULTS, "data_gate.json"), "w") as f:
+    with open(os.path.join(C.RESULTS, f"data_gate{suffix}.json"), "w") as f:
         json.dump(summary, f, indent=1)
     print(json.dumps({k: v for k, v in summary.items() if k != "two_digit_share"}, indent=1))
     print("GATE G-D:", "PASS" if not fails else "FAIL")

@@ -1,6 +1,11 @@
 """Per-frame scores for every val/test sequence with one trained seed (doc 18 §5).
 
-    python3 score.py --seed S      # needs results/weights/seed{S}.pt; writes ~/hofar-work/scores
+    python3 score.py --seed S                                   # core model, val + test
+    python3 score.py --seed S --tags fresh                      # core model, fresh test set (§11)
+    python3 score.py --seed S --variant big --tags val fresh    # F2 model
+    python3 score.py --seed S --variant tex --tags tex_val tex_test   # F3 model
+
+Needs results/weights/<weights>.pt; writes ~/hofar-work/scores/[<variant>_]seed{S}_{tag}_{set}.npz
 
 Per frame t in the window C.WIN:
   s1     next-frame MSE between sigmoid(prediction from frames 0..t-1) and frame t (learned dynamics)
@@ -17,15 +22,12 @@ import torch
 
 import config as C
 import gen
-from model import Predictor
-from train import to_tensor
+from train import to_tensor, build_model, weights_path
 
 torch.set_num_threads(4)
 
-SETS = {
-    "val": ["real_base", "real_bounce", *C.FAKES],
-    "test": ["real_base", "real_bounce", *C.FAKES, "ordinary", *C.HARDNEGS],
-}
+VAL_SETS = ["real_base", "real_bounce", *C.FAKES]
+TEST_SETS = ["real_base", "real_bounce", *C.FAKES, "ordinary", *C.HARDNEGS]
 
 
 def centroids(x):
@@ -62,21 +64,25 @@ def score_frames(model, frames):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--variant", default="core", choices=["core", "big", "tex"])
+    ap.add_argument("--tags", nargs="+", default=["val", "test"])
     args = ap.parse_args()
     os.makedirs(C.SCORE_DIR, exist_ok=True)
-    model = Predictor()
-    model.load_state_dict(torch.load(os.path.join(C.WEIGHTS, f"seed{args.seed}.pt")))
+    model = build_model(args.variant)
+    sd = torch.load(weights_path(args.variant, args.seed))
+    model.load_state_dict({k: v.float() for k, v in sd.items()})   # F2 weights are stored fp16 (D10)
     model.eval()
+    pre = "" if args.variant == "core" else f"{args.variant}_"
     start = time.time()
-    for split, names in SETS.items():
-        for name in names:
-            d = gen.load(split, name)
+    for tag in args.tags:
+        for name in (VAL_SETS if tag.endswith("val") else TEST_SETS):
+            d = gen.load(tag, name)
             sc = score_frames(model, d["frames"])
-            np.savez(os.path.join(C.SCORE_DIR, f"seed{args.seed}_{split}_{name}.npz"),
+            np.savez(os.path.join(C.SCORE_DIR, f"{pre}seed{args.seed}_{tag}_{name}.npz"),
                      t_star=d["t_star"], nd=d["nd"], **sc)
-            print(f"  {split}/{name}: n={len(d['frames'])} s1-max mean "
+            print(f"  {tag}/{name}: n={len(d['frames'])} s1-max mean "
                   f"{sc['s1'].max(1).mean():.5f}", flush=True)
-    print(f"SCORED seed {args.seed} ({time.time() - start:.0f}s)")
+    print(f"SCORED {args.variant} seed {args.seed} on {args.tags} ({time.time() - start:.0f}s)")
 
 
 if __name__ == "__main__":

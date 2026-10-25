@@ -5,11 +5,9 @@ opaque z-order compositing. Fakes (a-d) are one-change copies of a base real seq
 hard negatives (occlusion, cut, pan) are real but discontinuous. Every sequence comes from its
 own RNG stream, keyed by (split seed, group, index), so any item can be rebuilt bit-exactly.
 
-    python3 gen.py --split test|val     # build and save sets to ~/hofar-work/data
+    python3 check_data.py [--mode core|fresh|tex]   # builds, gates and saves the sets
 """
-import argparse
 import os
-import time
 from multiprocessing import Pool
 
 import numpy as np
@@ -119,10 +117,39 @@ def composite(Ls):
     return np.clip(out, 0.0, 1.0)
 
 
-def render(s):
+BG = None          # F3 (doc 18 §11, D6/D11): fixed textured world, or None for the black background
+
+
+def set_background(kind):
+    """'texture': one fixed low-contrast Gaussian-smoothed texture for every sequence."""
+    global BG
+    assert kind == "texture"
+    n = ndimage.gaussian_filter(np.random.default_rng(C.TEX_SEED).standard_normal(
+        (C.TEX_WORLD, C.TEX_WORLD)), C.TEX_SIGMA, mode="wrap")
+    BG = ((n - n.min()) / (n.max() - n.min()) * C.TEX_MAX).astype(np.float32)
+
+
+def bg_crop(off):
+    """64x64 camera view of the texture at float world offset off (bilinear); must stay inside."""
+    r, c = C.TEX_CAM0 + off[0], C.TEX_CAM0 + off[1]
+    ir, ic = int(np.floor(r)), int(np.floor(c))
+    if ir < 0 or ic < 0 or ir + C.H + 1 > C.TEX_WORLD or ic + C.W + 1 > C.TEX_WORLD:
+        raise RuntimeError(f"camera left the textured world at offset {off}")
+    fr, fc = r - ir, c - ic
+    B = BG[ir:ir + C.H + 1, ic:ic + C.W + 1]
+    return ((1 - fr) * (1 - fc) * B[:-1, :-1] + fr * (1 - fc) * B[1:, :-1]
+            + (1 - fr) * fc * B[:-1, 1:] + fr * fc * B[1:, 1:])
+
+
+def render(s, cam=None):
+    """Frames (T, H, W). cam: optional (T, 2) camera offsets (textured background only)."""
     nd = len(s["imgs"])
-    return np.stack([composite([layer(s["imgs"][k], s["Pdraw"][k, t]) for k in range(nd)])
-                     for t in range(T)])
+    if BG is None:
+        return np.stack([composite([layer(s["imgs"][k], s["Pdraw"][k, t]) for k in range(nd)])
+                         for t in range(T)])
+    cam = np.zeros((T, 2)) if cam is None else cam
+    return np.stack([composite([bg_crop(cam[t])] + [layer(s["imgs"][k], s["Pdraw"][k, t] - cam[t])
+                                                   for k in range(nd)]) for t in range(T)])
 
 
 def quant(x):
@@ -332,7 +359,14 @@ def group_hard(seed, split, i):
     ts = int(r.integers(C.TSTAR[0], C.TSTAR[1] + 1))
     sp = r.uniform(*C.PAN_SPEED)
     vcam = sp * unit(r.uniform(0, 2 * np.pi))
-    out["pan"] = pack(a, pan_frames(render(a), ts, vcam), {"t_star": ts, "extra": float(sp)})
+    if BG is None:
+        out["pan"] = pack(a, pan_frames(render(a), ts, vcam), {"t_star": ts, "extra": float(sp)})
+    else:
+        # textured world: the camera moves, so content (texture + digits) shifts by +(t-ts+1)*vcam
+        cam = np.zeros((T, 2))
+        cam[ts:] = -(np.arange(ts, T) - ts + 1)[:, None] * vcam[None, :]
+        out["pan"] = pack(a, render(a, cam), {"t_star": ts, "extra": float(sp),
+                                              "rel_speed": float(np.abs(cam).max())})
     return out
 
 
@@ -346,12 +380,14 @@ def _call(args):
     return fn(seed, split, i)
 
 
-def build(split, workers=4):
-    """Return {set_name: {field: array}} for the split. Deterministic, independent of workers."""
+def build(split, workers=4, seed=None):
+    """Return {set_name: {field: array}} for the split. Deterministic, independent of workers.
+    seed overrides the split's RNG root (fresh test set, doc 18 §11)."""
     if split == "test":
-        seed, n_fake, jobs = C.TEST_SEED, C.N_TEST, [(group_hard, C.N_TEST)]
+        root, n_fake, jobs = C.TEST_SEED, C.N_TEST, [(group_hard, C.N_TEST)]
     else:
-        seed, n_fake, jobs = C.VAL_SEED, C.N_VAL_FAKE, [(group_valreal, C.N_VAL_REAL)]
+        root, n_fake, jobs = C.VAL_SEED, C.N_VAL_FAKE, [(group_valreal, C.N_VAL_REAL)]
+    seed = root if seed is None else seed
     jobs = [(group_base, n_fake), (group_bounce, n_fake)] + jobs
     sets = {}
     with Pool(workers) as pool:
@@ -378,14 +414,3 @@ def train_batch(model_seed, step, n=C.BATCH):
     pool = pools()["train"]
     return np.stack([quant(render(new_scene(r, pool))) for _ in range(n)])
 
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--split", choices=["test", "val"], required=True)
-    args = ap.parse_args()
-    os.makedirs(C.DATA_DIR, exist_ok=True)
-    t0 = time.time()
-    sets = build(args.split)
-    save(args.split, sets)
-    print(f"built {args.split}: " + ", ".join(f"{k}={len(v['frames'])}" for k, v in sets.items())
-          + f"  ({time.time() - t0:.0f}s)")

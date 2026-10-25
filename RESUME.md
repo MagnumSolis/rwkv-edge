@@ -5,11 +5,14 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 
 ## Done
 - M0 (2026-10-24): doc 18 pre-registration + this file.
+- M3a (2026-10-25): seed 1 trained, G-T PASS (ratio 0.247), weights committed. Follow-up code
+  (fresh/tex data, F1 scores, F2 stop rule, fp16 weights) written but NOT run; core data verified
+  byte-identical after the refactor (test SHA matches M1).
 - M2 (2026-10-24): seed 0 trained, G-T PASS (ratio 0.262), weights committed.
 - M1 (2026-10-24): generator + Gate G-D PASS; data in ~/hofar-work/data (rebuild: `python3 check_data.py`, ~1 min).
 
 ## Running
-- M3 training seed 1 (resumed 2026-10-25 after ruling D9). Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
+- M3 training seed 2 (resumed 2026-10-25 after ruling D9). Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
   (B-diff-mean AUC wrongrefl 0.497 < 0.5; diagnosed as chance-level blindness by construction).
   See doc 18 §10 M2b.
 

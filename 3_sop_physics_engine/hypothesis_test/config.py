@@ -62,6 +62,20 @@ TAU_CATCH = 0.90           # tau = 10th percentile of pooled val-fake S1-max (D4
 GT_RATIO = 0.7             # Gate G-T: val MSE <= 0.7 x copy-last MSE
 N_BOOT = 1000              # D8
 
+# ---- post-hoc follow-ups (doc 18 §11, fixed 2026-10-25 before any follow-up ran) ----
+FRESH_TEST_SEED = 20261101          # F1-F2: fresh test set, same generator and sizes
+BIG_ENC_CH = (32, 64)               # F2: 4x model
+BIG_HID = 64
+F2_MIN_STEPS = 6000
+F2_MAX_STEPS = 12000
+F2_PATIENCE = 4                     # validations without >= 1% relative improvement of the best
+F2_MIN_REL_IMPROVE = 0.01
+TEX_WORLD = 160                     # F3 (D6, D11): textured world; camera 64x64 starts at (48, 48)
+TEX_SIGMA = 4.0
+TEX_MAX = 0.2
+TEX_SEED = 20261027
+TEX_CAM0 = (TEX_WORLD - H) // 2
+
 # ---- paths ----
 MNIST_DIR = "/opt/data/MNIST/raw"
 WORK = os.path.expanduser("~/hofar-work")
