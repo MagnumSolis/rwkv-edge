@@ -218,6 +218,9 @@ context there, and t* ∈ [6, 14] is inside the window.
 | D7 | 2026-10-24 | After each seed, commit only its final state_dict (fp32, < 1 MB) to `3_sop_physics_engine/hypothesis_test/results/weights/seed{S}.pt`. No optimizer state, no mid-training checkpoints | Evaluation can be rerun after a VM reclaim without retraining |
 | D8 | 2026-10-24 | Bootstrap 95% CIs (1000 resamples) for every AUC and FAR in the verdict table; the verdict uses point estimates | Borderline results should look borderline |
 | D9 | 2026-10-25 | **Decided AFTER seeing the seed-0 pilot (M2b).** The automatic AUC < 0.5 STOP applies only to the learned detectors (S1, S2). For non-learned baselines (B-diff, B-cent), AUC < 0.5 is FLAGGED in the results, not a STOP | B-diff is blind by construction to fakes that keep the speed. This changes the protocol, not the criteria; the frozen criteria and the verdict detector (S1-max) are untouched |
+| D10 | 2026-10-25 | F2 (4× model) weights committed as fp16 so the file stays < 1 MB (~0.84 MB); scoring uses the same fp16-rounded weights | Keeps D7 and the < 1 MB rule; the committed file reproduces the numbers exactly |
+| D11 | 2026-10-25 | F3 pan never leaves the textured world: 160×160 world, camera starts at (48, 48), max cumulative pan 42 px < 48 px margin; G-D asserts it, and rendering raises an error if a crop would leave the world | A pan must not sample outside the texture |
+| D12 | 2026-10-25 | Every score (S1-max, F1a/b/c, S2, baselines) gets its own τ: the 10th percentile of THAT score over the pooled val fakes, applied unchanged on the test or fresh set | One rule for all scores; nothing is fitted on test |
 
 ## 10. Live log
 
@@ -471,3 +474,109 @@ false alarms.
 - What survives: the per-moment surprise signal is genuine (84–100% paired win-rates). The failure
   is in how a clip is judged and in honest events looking surprising, which is what the
   exploratory follow-ups (§11) probe.
+
+## 11. Post-hoc follow-ups (exploratory, designed after seeing seed-0)
+
+**Status of everything in this section:** exploratory. None of it changes the core verdict
+(§10 M4: FAIL). Each item's success line was fixed before it ran.
+
+**Order disclosure:**
+- The text of this section (variants, selection rule, success lines, predictions) was fixed in
+  the plan Lakshit approved on 2026-10-25, after the seed-0 pilot and **before** seeds 1–2 were
+  trained. D11 and D12 were added at that approval.
+- It is pasted here unchanged.
+- One deviation in order: `evaluate.py` already contained the three F1 detectors when the M4
+  evaluation ran. So the M4 run computed F1a/b/c AUCs on the **existing** test set (the §10 M4
+  table does not show them; they are in `results/metrics.json`) before this section was
+  committed.
+- The existing test set is, by design, the set the F1 selection uses. So nothing below was chosen
+  using fresh-set data. But Lakshit should know that the selection-set numbers existed before
+  this commit.
+
+**Shared rules:**
+- **Fresh test set:** every F-result uses a new test seed (`FRESH_TEST_SEED = 20261101`), the same
+  generator and the same sizes. Digits still come from the MNIST-test pool, but every sequence is
+  new.
+- **τ (D4, D12):** fitted on the existing **val** fakes. Each score uses its own τ: the 10th
+  percentile of *that same score* over the 1000 pooled val fakes, per model seed, applied unchanged
+  on the test or fresh set.
+- **Verdict bands:** the frozen §2 rules (AUC 0.90 / 0.75; FAR 10% at the val-fitted τ), applied to
+  the stated score.
+- **Bug-STOP:** the D9 AUC < 0.5 STOP covers the learned detectors, which include the F1 variants
+  (they are built from S1).
+
+### F1 — Self-normalized score
+- **Question:** does judging each spike against the clip's *own* typical error remove the
+  honest-clip clutter (two-digit scenes, honest bounces) that hurt S1-max?
+- **Allowed inputs:** only what is available on unlabeled video, namely the per-frame S1 errors
+  r_t for t = 3..19. No bounce times, digit counts, event frames or labels.
+- **Variants (3, fixed):**
+  - **F1a peak-ratio:** max_t r_t / median_t r_t.
+  - **F1b causal z:** for t ≥ 6, z_t = (r_t − mean(r_3..r_{t−1})) / (std(r_3..r_{t−1}) +
+    0.05·mean(r_3..r_{t−1})). Score = max_t z_t. It uses only past frames, so it works on
+    streaming video.
+  - **F1c robust z:** max_t (r_t − median_t r) / (1.4826·MAD_t(r) + 0.05·median_t r).
+- **Selection rule:**
+  - Use the existing test set and the 3 core models.
+  - Pick the variant with the highest *minimum over the four fakes* of the seed-mean AUC.
+  - If two are within 0.005, the simpler one wins, in the order a < c < b.
+- **Confirmation:** run the chosen variant once on the fresh test set. **Only the fresh-set result
+  counts.**
+- **Success line:**
+  - F1 **succeeds** if, on the fresh set, the chosen variant reaches seed-mean AUC ≥ 0.90 on all
+    four fakes.
+  - F1 is an **improvement** if its minimum-over-fakes AUC is ≥ 0.05 above S1-max on the same
+    fresh set.
+  - Otherwise it **does not help**.
+  - The full frozen-criteria band, including hard-negative FARs, is reported either way.
+- **Prediction:** fakes improve, especially wrongrefl and vchange. Cut FAR stays ≈ 100%, because a
+  cut is still an enormous spike relative to the clip.
+
+### F2 — Capacity
+- **Question:** does a 4× model (encoder 32/64, 64 hidden channels, ~419k parameters) find honest
+  bounces less surprising and wrong reflections easier to spot?
+- **Training:**
+  - Seed 0 first, with the same data and optimizer. Validate every 500 steps on the val reals.
+  - Stop when the best val MSE has not improved by ≥ 1% (relative) for 4 validations in a row,
+    with at least 6000 steps and at most 12000.
+  - Use the weights at the stopping step.
+- **Weights:** stored as fp16, so they stay < 1 MB (≈ 0.84 MB). Scoring uses the fp16-rounded
+  weights, so the committed file reproduces the numbers exactly (D10).
+- **Measures, all on the fresh set:**
+  - wrongrefl AUC (S1-max);
+  - honest-bounce surprise: the median per-frame S1 at honest bounce frames divided by the median
+    at non-bounce frames, on real_bounce. Bounce times are used *only* for this diagnostic, never
+    in a score;
+  - the F1 score, also reported.
+- **Success line ("clearly helps"):** both of these must hold:
+  - big seed-0 wrongrefl AUC ≥ (core 3-seed mean on the fresh set) + 0.05;
+  - honest-bounce surprise ratio ≤ 0.8 × the core 3-seed mean ratio.
+
+  If both hold, train big seeds 1 and 2 and report the frozen-criteria band over 3 seeds.
+  Otherwise report seed 0 alone, labelled as a single seed.
+- **Prediction:** the bounce surprise drops somewhat; wrongrefl AUC rises but stays < 0.90.
+
+### F3 — Textured background (D6)
+- **Scene:** one fixed low-contrast texture, used for every sequence in train, val and test.
+  - Gaussian-smoothed noise (σ = 4 px) on a 160×160 world, scaled to [0, 0.2] (D11).
+  - The camera shows the central 64×64, with a 48 px margin for pans.
+  - Digits are composited over the texture with the same alpha rule.
+  - A pan moves the camera window, so the texture and the digits shift together and no black edges
+    appear.
+  - A cut keeps the same background, since the texture is fixed.
+- **Training:** 3 seeds, 6000 steps each, same protocol and gates.
+- **Test data:** the core test seed with textured rendering (all new frames). τ comes from the
+  textured val fakes.
+- **Pre-specified score:** **S1-max** (the frozen verdict detector), so the result compares directly
+  with the core verdict. The F1 variant is secondary.
+- **Success line:** report the frozen band. "Texture helps pan" means pan FAR at τ ≤ 10%.
+- **Prediction:** pan FAR *rises*, because the model has no camera-motion compensation and a moving
+  texture changes every pixel. Occlusion is roughly unchanged.
+
+**Order:** F1, then F2, then F3. Commit after each.
+
+**Decisions recorded with this section:** D10 (F2 fp16 weights), D11 (F3 world 160 px, pan never
+leaves the texture, G-D assertion), D12 (one τ per score, fitted on val fakes). All three are also
+in §9.
+
+### §11 live log
