@@ -85,3 +85,41 @@
 **How we differ.** This is the closest existing paper to our trajectory pillar: frozen backbone, patch-level trajectory roughness, training-free, strict-FPR evaluation, encoder-agnostic. Remaining differences: a recurrent (RWKV) backbone whose hidden state could carry the trajectory statistic across frames on-device; measured NPU latency and INT8 effects; codec re-encoding, cut and camera-motion stress tests; an rPPG branch.
 
 **Threat level: HIGH.** It already delivers training-free, patch-level, encoder-agnostic trajectory roughness with ultra-low-FPR evaluation and cross-real calibration, and beats ReStraV and D3 by large margins; any trajectory claim of ours must be benchmarked against SPLIT, not D3.
+
+### A5. MotionPhys: "Detecting AI-Generated Videos via Physical Consistency of Optical-Flow Trajectories" (arXiv 2608.20770v1, Aug 2026; CASIA; no code link in the paper)
+
+**What they do.** No neural backbone for the signal. Sample **48 frames** over the whole video, initialise points (Shi-Tomasi corners + a regular grid), track them with **pyramidal Lucas-Kanade optical flow** inside clips of 8, 12 and 24 frames. For each 2-D image-plane trajectory compute curvature (|vₓa_y − v_ya_x|/‖v‖³), angular velocity (angle between consecutive unit velocities) and **jerk** (third difference). Summarise each sequence with 8 statistics, then aggregate over trajectories with 7 statistics, giving a **504-dim** vector per video, classified with **LightGBM**.
+
+**Train/test data.** GenBuster++ (official protocol: train on GenBuster, test on GenBuster++). AIGVDBench official cross-generator protocol: **train on Open-Sora only**, test on ~19 other I2V/T2V/V2V generators.
+
+**Headline numbers.** GenBuster++: overall acc **78.5%** (real 84.2, fake 72.8) vs BusterX++ (an MLLM) 76.6%; AUC 87.37. AIGVDBench average AUC **84.8** (DeCoF 82.6, DeMamba 81.0, X3D 84.1); strong on some generators (Pyramid Flow, Hunyuan ~99) and weak on others (60-78). Ablations: each feature alone ≈ 74% acc / 80-81 AUC; all three 78.5 / 87.4; all three scales better than one. Dropping or replacing 50% of trajectories barely changes results.
+
+**Compute / latency / device.** Called "lightweight" throughout, but **no runtime, hardware or latency number is reported**. LK tracking and LightGBM are CPU-friendly in principle.
+
+**Stated limitations.** Only 2-D image-plane motion; no depth, object interaction or contact modelling.
+
+**What they do NOT test.** **Camera motion is never discussed**, although raw image-plane LK trajectories mix object motion with camera pans, zooms and shake (no ego-motion compensation). No scene-cut handling, even though tracking runs through whole-video samples. No compression, resizing or frame-rate change robustness. No faces/deepfakes. No low-FPR operating point. Absolute numbers are modest (84.8 AUC cross-generator).
+
+**How we differ.** Same physics vocabulary (curvature, angular velocity, jerk; inertia and smoothness), but in **pixel-space point tracks**; ours would compute such statistics in a learned feature space (RWKV states/tokens), which is less sensitive to camera motion and texture, and runs as one network on an NPU. Their weak spots (camera motion, cuts, compression) are exactly the controls we planned to run.
+
+**Threat level: MEDIUM.** It claims "physical motion consistency via trajectory curvature/jerk" for AI-video detection in 2026, so the phrase is taken; but the numbers are moderate, efficiency is unmeasured, and camera motion is unaddressed.
+
+### A6. HAAD: "Detecting Deepfakes via Hamiltonian Dynamics" (arXiv 2605.04405v1, May 2026; NUS/Shandong/HIT; IEEE-style)
+
+**What they do.** **Single-image** detector, not video. Patch features from **CLIP ViT-L/14** form a spatial graph; a learnable potential V(q) combines a graph-Laplacian smoothness term and a Lambertian-shading consistency term. Starting from rest (p₀ = 0), a **4-step symplectic Euler rollout** of Hamilton's equations is run in this latent space, with a learned mass matrix. Two statistics of the simulated rollout, Hamiltonian **action** S and energy **dissipation** D, feed a classifier; losses push real images to low S + D. "Trajectory" here means a simulated optimisation path in latent space, not motion over time.
+
+**Train/test data.** Deepfakes: train FF++ (c23), test Celeb-DF++, CDF-v2, DFD, DFDC, DeepFakeForensics-1.0, WildDeepfake, FFIW (8 frames per video, scores averaged) and DF40 cross-manipulation. AI images: GenImage (train SDv1.4, test 8 generators).
+
+**Headline numbers.** Cross-dataset average AUC **0.921** (CDF++ 0.878, CDF-v2 0.963, DFD 0.975, DFDC 0.868, DFo 0.979, WDF 0.851, FFIW 0.932) vs Effort 0.894. DF40 cross-manipulation 0.944. GenImage average acc 0.931 (Effort 0.894, DRCT 0.881). Ablation: the rollout adds ~+1.2-3 pp over static potential features; ResNet-50 backbone gains +12.3 pp (0.683 → 0.806).
+
+**Robustness.** CDF-v2 AUC: JPEG Q=70 0.925, Q=50 0.904, blur σ=3 0.882, noise 0.857 (worst-case drop 0.106, smaller than Effort's 0.147).
+
+**Compute / latency / device.** H100. CLIP ViT-L/14 backbone 11.5 ms / 2,450 MB; HAAD adds 2.5 ms / 35 MB (RK4 alternative 45 ms). No mobile numbers; the ViT-L backbone is the cost.
+
+**Stated limitations.** Hypothesis is distributional, no per-sample guarantee; arms race with generators; false positives carry legal risk, so use as decision support.
+
+**What they do NOT test.** No temporal information at all (video scores are frame averages), so no AI-generated video, no motion, no cuts or camera motion. No small or quantized backbone besides ResNet-50/ViT-B.
+
+**How we differ.** Different signal: an energy-landscape probe on a single frame's features, versus our temporal trajectory of features across frames. It is a citation for "physics-inspired trajectory statistics" wording but not for video dynamics. A per-frame stability probe could even be a complementary ensemble member.
+
+**Threat level: LOW.** Shares vocabulary ("Hamiltonian", "trajectory", "physics-inspired") but works on single images with a ViT-L; it does not touch temporal or on-device detection.
