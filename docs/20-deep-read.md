@@ -269,3 +269,36 @@
 
 ### B17. Efficient Temporally-Aware DeepFake Detection using H.264 Motion Vectors (arXiv 2311.10788, EPFL)
 **Does.** Feeds H.264 motion vectors plus "information masks" (where MVs exist) from the decoder into a MobileNet two-stream classifier instead of RAFT optical flow. **Numbers (FF++, in-type accuracy).** MV+IM 74-84% vs RAFT-flow 61-68% per manipulation type; RGB+motion saturates at ~96% (RGB alone does as well, dataset too easy). Cross-forgery accuracy is low for all inputs (e.g. DF-trained MV+IM: 23-36% on other fake types). **Compute.** Turning MVs into input costs 0.1-1.3 MFLOPs per frame vs 0.14-1.9 TFLOPs for RAFT (480p-1080p). **Limitations (stated).** Face detection is still needed and dominates cost; dataset quality limits conclusions. **Not tested.** AI-generated video, re-encoded/transcoded inputs (MVs depend on the encoder), phones. **Vs us.** Shows codec MVs are a nearly free motion channel; VidAudit's TemporalSpec (B7) extends it to AIGV. A cheap complement to our trajectory features on device. **Threat: LOW.**
+
+### B18. Celeb-DF++ (arXiv 2507.18015, OUC / Buffalo)
+**Does.** Extends Celeb-DF (59 celebrities) with 22 recent forgery methods across face-swap (8), face-reenactment (7) and talking-face (7), and three protocols: GF-eval (train Celeb-DF face-swap, test all 22 methods), GFQ-eval (same, under c35/c45 compression), GFD-eval (train FF++ HQ, test each method). Re-evaluates 24 detectors. **Numbers.** Detectors drop ~5.2% frame-level / 7.1% video-level AUC vs Celeb-DF; GF-eval averages only ~72% AUC (best: Effort, 84.4% video-level, but weak across scenarios); compression costs another 2-7.5%. In GFD-eval, talking-face methods are the hardest column (most detectors 45-70% AUC). **Not tested.** Non-face AI video, rPPG/physiological detectors (B1 later did this on its talking-face split). **Vs us.** The current face benchmark with a talking-face split where trajectory and rPPG cues are least proven; required if we claim face-deepfake coverage. **Threat: LOW** (resource).
+
+### B19. DeepfakeBench (arXiv 2307.01426, CUHK-SZ / Tencent / Buffalo; NeurIPS 2023 D&B)
+**Does.** Unified preprocessing (frame extraction, face crop/align, masks, landmarks), 15 detectors, 9 datasets, frame-level AUC by default, train on FF++ c23 and test on 14 sets. **Findings.** Within-domain average AUC ~94-95% for the best (UCF, Xception, EfficientNet-B4, F3Net), but cross-domain much lower; "naive" backbones are as good as specialised methods in many settings; augmentations can hurt within-domain; pre-training and backbone choice matter as much as the method. **Not tested.** Temporal/video-level detectors (image-level only in v1), AI-generated video, compute. **Vs us.** The face-deepfake harness reviewers expect; its lesson (a plain backbone is a strong baseline) means our RWKV must be compared against a plain fine-tuned backbone of the same size, not only against published methods. **Threat: LOW** (resource).
+
+### B20. Deepfake-Eval-2024 (arXiv 2503.02857, TrueMedia.org / UW / AI2)
+**Does.** In-the-wild benchmark of media flagged by users in 2024: 45 h video, 56.5 h audio, 1,975 images, 88 websites, 52 languages; labelled by analysts (real-vs-fake disagreement <2.5%). Evaluates open-source detectors (off-the-shelf and fine-tuned on 60% of the data) and 22 anonymised commercial models. **Numbers.** Open-source AUC drops ~**50% for video** (45% image, 48% audio) relative to their original benchmarks; best commercial video model accuracy 0.78 / AUC 0.79; fine-tuned GenConViT approaches commercial. Diffusion-generated videos: −21.3% accuracy for off-the-shelf GenConViT/FTCN (gap 5.4% after fine-tuning); mixed real+fake faces −31%; non-facial manipulations −17.4%. Models that fail to run (no face found, length limits) simply have those files excluded. **Limitations (stated).** Small (evaluation-sized), costly labelling, label noise. **Vs us.** Strongest evidence that face-only, whole-clip assumptions fail in the wild and that non-face AI video is common; a realistic final test set for our system. **Threat: LOW** (resource; it motivates our scope).
+
+### Part B summary (threat to our novelty)
+| # | Paper | Threat | Why in one line |
+|---|---|---|---|
+| B1 | PulseGuard (rPPG talking-face) | MEDIUM | rPPG on talking faces done; 0.79 AUC cross-generator, server-side |
+| B2 | rPPG + lip DCT | MEDIUM | shows frame-rate confound; rPPG+motion fusion exists |
+| B3 | rPPG + behaviour co-attention | MEDIUM | multi-cue physiological ensemble exists (faces only) |
+| B4 | Hallucinated Heartbeats | LOW (helps) | rPPG can be faked/hallucinated; raises our evaluation bar |
+| B5 | UMCL | MEDIUM | rPPG + landmark + CLIP ensemble, compression-robust, faces |
+| B6 | DeepFakesON-Phys | LOW | in-domain only; does not generalize |
+| B7 | VidAudit | MEDIUM | MV + DINOv2 trajectory fusion exists; sets the eval bar |
+| B8 | GenVidBench | LOW | benchmark (with fps/resolution leak) |
+| B9 | AIGVDBench | LOW | benchmark; trajectory detectors fall to ~0.68 here |
+| B10 | RWKVQuant | MEDIUM | VRWKV-T weights already quantized (~3.3 bpw, GPU, no activations) |
+| B11 | Quamba | LOW | INT8 recipe for Mamba, language |
+| B12 | MambaQuant | LOW | Vim-T W8A8 collapse and fix; supports our diagnosis |
+| B13 | FEMBA | LOW | SSM PTQ collapse + QAT fix on MCU, EEG |
+| B14 | Aletheia | LOW-MEDIUM | rPPG + flow + attention ensemble, weak evaluation |
+| B15 | ATSS | MEDIUM | temporal self-similarity via VLM captions, heavy |
+| B16 | DeMamba | MEDIUM | recurrent (Mamba) AIGV detector exists, server only |
+| B17 | H.264 MVs | LOW | cheap codec motion channel; we can reuse |
+| B18 | Celeb-DF++ | LOW | benchmark |
+| B19 | DeepfakeBench | LOW | benchmark/harness |
+| B20 | Deepfake-Eval-2024 | LOW | in-the-wild benchmark; motivates non-face scope |
