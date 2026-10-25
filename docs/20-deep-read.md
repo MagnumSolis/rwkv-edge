@@ -123,3 +123,41 @@
 **How we differ.** Different signal: an energy-landscape probe on a single frame's features, versus our temporal trajectory of features across frames. It is a citation for "physics-inspired trajectory statistics" wording but not for video dynamics. A per-frame stability probe could even be a complementary ensemble member.
 
 **Threat level: LOW.** Shares vocabulary ("Hamiltonian", "trajectory", "physics-inspired") but works on single images with a ViT-L; it does not touch temporal or on-device detection.
+
+### A7. DeFakeQ: "Enabling Real-Time Deepfake Detection on Edge Devices via Adaptive Bidirectional Quantization" (arXiv 2604.08847v1, Apr 2026; NTU Digital Trust Centre)
+
+**What they do.** A post-training quantization recipe for **image-level face-deepfake detectors**. (1) Horizontal Adaptive Quantization: per-layer importance = |weight| × input-channel activation energy (L2 over a 256-image calibration set); important layers get 8-bit, others 3/4-bit. (2) Vertical Efficient Feature Fine-Tuning: randomly restore a small subset of channels per block to FP32 and fine-tune with a progressive contrastive loss against the FP model. Per-channel asymmetric weights, per-tensor asymmetric activations.
+
+**Train/test data.** Detectors trained on FF++; calibration 256 FF++ images; test on DFD, CDF-v1, CDF-v2, DFDC, DFDCP. Detectors quantized: DeiT-T/S/B, ViT-S/B, Swin-S/B, LSDA, NPR, UCF, Wavelet-CLIP. Baselines: BRECQ, AdaLog, FIMA-Q, plus distillation, NAS, pruning and low-rank methods.
+
+**Headline numbers.** Reported as "accuracy (AUC)" (the metric naming is inconsistent in the paper). Example, ViT-Base: DFD 78.1 vs FP 86.7; CDF-v1 76.4 vs 83.7; CDF-v2 74.7 vs 81.9; DFDC 67.2 vs 73.6, i.e. roughly **88-92% of FP performance**, while BRECQ/AdaLog/FIMA-Q lose 12-35 points. Swin-Base storage 334.8 MB → **31.8 MB (90.5% compression)**. Ablation: HAQ alone +3.7-9.2, VEFT alone +5-11, both +14.5-23.2 over plain quantization.
+
+**Compute / latency / device.** "Android mobile phones", **phone model, SoC, runtime (CPU/GPU/NPU) and which detector was deployed are not stated**. Latency is given three ways: ≤50 ms per image, "around 35 ms" (Fig. 4 caption), and an **average of 25 ms per frame at 87 mW**. Motivating claim: an Xception detector takes 350 ms on a high-end mobile SoC (source not given).
+
+**Stated limitations.** Only mobile phones tested (no IoT/gateways); not evaluated under low light or occlusion.
+
+**What they do NOT test.** No temporal modelling (single images/frames), so no AI-generated video and no motion cues. No robustness to compression or re-encoding. No NPU-specific issues (operator support, fixed-point accumulation, mixed 3/4/8-bit kernels on real accelerators); the 3-bit layers would not run natively on most phone NPUs, and the paper does not say how they were executed. No comparison against simply using a small FP16 backbone.
+
+**How we differ.** They quantize existing heavy face detectors and report storage plus one under-specified phone demo. We would run a recurrent video backbone on a named NPU (Hexagon v81) with measured latency, standard INT8/W8A16 schemes the hardware actually supports, and temporal and rPPG cues; and we target AI-generated video, not only face swaps.
+
+**Threat level: MEDIUM.** It owns the claim "first quantization framework for real-time on-device deepfake detection", so we cannot claim "first on-device deepfake detector"; but the deployment evidence is thin and image-only, leaving "measured NPU deployment of a temporal video detector" open.
+
+### A8. LADDER: "Landmark-Only Lip-Sync Deepfake Detection Across Generators and Languages" (arXiv 2604.16808v5, Oct 2026; two authors)
+
+**What they do.** Uses only the **vertical trajectories of 64 MediaPipe lip landmarks**, no pixels or audio. Every trajectory is **resampled to 25 fps**, cut into 1 s windows (stride 5). Key quantity: the "derivative ladder" σ⁽ᵏ⁾ = std of the k-th difference (position, velocity, acceleration, jerk). Slope features s = log σ⁽ᵏ⁾ − log σ⁽⁰⁾. A 0.31 M-parameter detector (1-D CNN + MLPs + gate) is fused with a **training-free prior score**: the mean of the slope features standardized on real videos only (fixed direction, w = 1).
+
+**Two findings that matter beyond lip-sync.** (1) **Frame rate is a confound** whose direction flips across datasets/languages (PolyGlotFake: real-minus-fake share of 30 fps videos from +36 to −77 points); without resampling, per-language AUC correlates with it (r = 0.69 → 0.215 after resampling). Resampling costs 0.05-0.07 AUC. (2) **Motion amplitude does not transfer across generators** (some move the mouth more than real speakers, IP-LAP less), but the **ratio of high-order to low-order motion energy is higher in fakes for all five generators** (σ⁽³⁾/σ⁽⁰⁾ ratio 1.12-1.48). A learned or validation-selected direction transfers worse than the fixed physics-motivated one.
+
+**Train/test data.** AVLips (4 generators) → LipSyncTIMIT (5 generators, 3 unseen; H.264 CRF 23 and 40). FakeAVCeleb (Wav2Lip family only) → PolyGlotFake (7 languages).
+
+**Headline numbers.** LipSyncTIMIT AUC **0.925 (CRF 23)** vs retrained Xception 0.929; **0.738 (CRF 40)** vs 0.674. PolyGlotFake mean **0.850** (0.798 Russian to 0.960 Japanese). In-domain 0.991 vs 0.710 cross-domain shows in-domain AUC predicts little. Robustness (mean AUC): blur σ=3 0.883 vs Xception 0.579; CRF 32 0.894; downscale ×4 0.895; noise 20 is the hardest (0.653). **Thresholds do not transfer**: a 1% FPR threshold becomes 20.8-34.8% FPR on LipSyncTIMIT and 34.8-77.6% across languages; recalibrating on **20 unlabeled real videos** brings it to ≤3.5%. At 1% FPR, Diff2Lip recall falls from 84% to 22% and IP-LAP to 0%, which AUC hides.
+
+**Compute / latency / device.** One core of an AMD Ryzen 7 9700X: **138 ms per second of video (7.2× real time)**, 98% of it in MediaPipe landmark extraction. 256 numbers per window leave the device. No phone or NPU measurement.
+
+**Stated limitations.** Heavy compression (CRF 40) and strong noise; one landmark extractor; no occlusion or large head pose; one generator family in FakeAVCeleb; three seeds; generators with high-order smoothness losses may weaken the signal.
+
+**What they do NOT test.** Only lip-sync; face swap and fully generated video are out of scope (face-swap-only fakes score 0.552 with their prior, by design). No faceless content. No mobile hardware.
+
+**How we differ.** Different input (landmarks vs learned features) and threat model (lip-sync vs AI video/face swap). But it is the best published template for our physics pillar: **a derivative-order energy ratio on trajectories, standardized on real videos only, with frame-rate normalisation and real-only threshold recalibration**. We should adopt its controls (fps resampling, real-only calibration, FPR reporting) and cite its finding that amplitude-type cues do not transfer.
+
+**Threat level: MEDIUM-LOW.** It occupies "tiny, CPU-real-time, trajectory-derivative deepfake detector with cross-generator and robustness results" for lip-sync only; it does not cover AI-generated video, learned-feature trajectories or NPU deployment, but reviewers will expect us to match its evaluation rigour.
