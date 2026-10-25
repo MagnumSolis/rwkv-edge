@@ -47,3 +47,41 @@
 **How we differ.** D3 is the closest "physics + cheap encoder" baseline and directly shows MobileNet-class encoders keep most of the signal, which supports our edge thesis but also pre-empts "a small backbone suffices". Our differences: an RWKV backbone with a recurrent state; measured NPU latency and quantization effects on the 2nd-order statistic; video-codec and low-FPR evaluation; the rPPG branch.
 
 **Threat level: HIGH.** Training-free second-order ("Newtonian") feature statistics with near-perfect AP and a lightweight-encoder ablation already occupy "cheap physics-motivated trajectory detector"; we must position as a deployment/robustness study rather than a new signal.
+
+### A3. NSG-VD: "Physics-Driven Spatiotemporal Modeling for AI-Generated Video Detection" (arXiv 2510.08073v2; NeurIPS 2025; code on GitHub)
+
+**What they do.** Treat a video as a probability density p(x, t) evolving in time and apply the continuity (mass-conservation) equation. Assuming the divergence term is small ("incompressible flow"), they define a **Normalized Spatiotemporal Gradient** NSG = ∇ₓlog p / (−∂ₜlog p + λ). The spatial score ∇ₓlog p comes from a **pre-trained image diffusion model** (OpenAI guided-diffusion, 256×256 unconditional, timestep 5/1000); ∂ₜlog p is approximated with brightness constancy as score · (frame difference). The detector computes a **deep-kernel MMD** between the test video's NSG features and a reference set of 100 real videos; the kernel (one Swin layer, 0.25 M trainable parameters) is trained on real vs fake. Threshold τ = 1. A Gaussian-data theorem bounds NSG distance as a function of distribution shift.
+
+**Train/test data.** 8 frames per video. Train: 10k Kinetics-400 real + 10k Pika (or SEINE) fake; imbalanced variant 10k real + 1k SEINE. Test: GenVideo, MSR-VTT real vs 10 generators (ModelScope, MorphStudio, MoonValley, HotShot, Show-1, Gen2, Crafter, Lavie, Sora, WildScrape). So the test real domain (MSR-VTT) differs from the training real domain (Kinetics), which is a genuine cross-real test.
+
+**Headline numbers.** Train Pika: avg Recall 88.02, Acc 91.46, F1 90.87, AUROC 96.14 (DeMamba 72.02 / 84.21 / 80.12 / 93.88). Train SEINE: Recall 97.13 but **Accuracy only 86.05** and AUROC 95.46. High recall with lower accuracy implies many real videos are flagged (rough specificity ≈ 75%; my inference from their numbers, not stated). Sora recall 78.6-94.6% vs DeMamba 42.9-48.2%. Ablation: spatial score alone F1 83.40, temporal alone 66.97. Reference-set ablation: needs in-domain real coverage (accuracy 77.8% when the reference set has no MSR-VTT videos vs 86.1% with full coverage).
+
+**Compute / latency / device.** RTX 3090. **0.36 s per video at 256×256** (DeMamba 0.031 s); 0.12 s at 128×128 and 0.03 s at 64×64 with AUROC 94.15 / 90.27. 527 M total parameters (the diffusion model). Needs a stored reference set of real videos at test time.
+
+**Stated limitations.** Incompressible-flow assumption may fail for highly dynamic or discontinuous motion; depends on the diffusion model's quality and domain; diffusion cost makes it unsuitable for large-scale real-time use; suggests pruning/quantization of the diffusion model as future work.
+
+**What they do NOT test.** No compression, blur or re-encoding robustness at all. No cuts or camera-motion analysis (and the brightness-constancy/small-motion assumption is exactly what cuts and fast pans break). No faces/deepfakes. No low-FPR metric; only 8 frames. No newer generators (no ViF-Bench/Veo/Kling). No on-device or quantized run.
+
+**How we differ.** Their "physics" lives in a diffusion model's score field, which is far too heavy for a phone and needs a real-video reference bank; ours would be cheap statistics on an RWKV feature trajectory computed on the NPU. They are the paper that owns the phrase "physics-driven AI-generated video detection" at a top venue, so our wording must be careful.
+
+**Threat level: MEDIUM.** Owns the "physics-driven" label (NeurIPS 2025) but with a diffusion-score method that is the opposite of edge-friendly and untested on robustness; it constrains our wording more than our method.
+
+### A4. SPLIT: "Training-Free AI-Generated and Partially Edited Video Detection via Spatial Patch-Level Incoherence and Temporal Roughness" (arXiv 2607.02886v1, Jul 2026; POSTECH; code on GitHub)
+
+**What they do.** Training-free score on **patch tokens** of a frozen encoder (default XCLIP-B/16; also CLIP, DINOv2, ResNet-18, VGG-16, EfficientNet-B4, MobileNet-v3). Two signals: **Two-step Temporal Roughness** TTR(n) = log₂ L₁(n) − log₂ L₂(n), comparing each patch's accumulated 1-step path length to a normalized 2-step chord length (equal for constant velocity; larger when the trajectory is jagged); and **Local Spatial Motion Incoherence**, the mean spatial gradient of the patch "motion field" Pₜ₊₁ − Pₜ. Score = TTR⁸ · LSMI. Threshold set on **real videos only** for a target FPR. They also propose "cross-real threshold transfer": calibrate on one real set (ROVI or MSR-VTT), test on the other, report the harmonic mean.
+
+**Train/test data.** No training. Same input as D3 (≤2 s, 8 fps, 10% crop, 224×224). Tests: FakeParts (7,252 real ROVI; 64,253 fakes: T2V, TI2V, inpainting, outpainting, interpolation, extrapolation, faceswap, style change), GenVideo (10k MSR-VTT real; 8,588 fakes, 10 older generators), ViF-Bench (3,650 fakes from 19 2024-25 generators incl. Sora-2, Wan2.2, Kling, Veo-class systems). Supervised baselines trained on GenVideo-100K.
+
+**Headline numbers (Fake Recall at FPR = 0.1%, cross-real).** FakeParts overall **74.45%** (95% CI 72.4-76.1) vs ReStraV 35.67%, D3 2.28%. GenVideo **85.16%** (ReStraV 45.52%, D3 5.47%). ViF-Bench **84.52%** (ReStraV 33.93%, D3 0.97%). At FPR 5%: 89.7 / 97.4 / 98.5. Hardest category: inpainting (2.48% at 0.1%). AUROC: FakeParts 96.16, GenVideo 98.99, ViF-Bench 99.35, while D3 has AUROC 92-98 yet near-zero recall at 0.1% FPR, which is their argument against AUROC. Cross-real FPR drift: ReStraV's threshold calibrated on ROVI gives **66% actual FPR on MSR-VTT** at a 5% target (ReStraV is badly real-domain-sensitive); SPLIT stays near target. Patch tokens vs CLS: +14 points at 0.1% FPR. Encoder ablation: MobileNet-v3 still 49.8 / 67.2 / 61.1% at 0.1% FPR (FakeParts / GenVideo / ViF).
+
+**Robustness.** FakeParts at 0.1% FPR: JPEG q=90 70.45%, q=80 64.40%, blur σ=2 55.42%, vertical flip 66.92%.
+
+**Compute / latency / device.** RTX A6000. Cost is essentially the encoder forward pass ("matches D3's runtime"); exact ms only shown in a log-scale figure (D3 alone ≈56 ms/video with XCLIP on an RTX 4090, from the D3 paper). No mobile measurement.
+
+**Stated limitations.** In the method text: TTR is "a statistical patch-level cue, not a necessary property of every fake clip"; real videos also show roughness under **cuts, shake or abrupt motion**, handled only by real-only threshold calibration. Inpainting remains hard. No separate limitations section.
+
+**What they do NOT test.** No video-codec (H.264/H.265) re-encoding; only per-frame JPEG/blur/flip. No explicit cut-injection or camera-shake experiment despite naming them as failure sources. No face-swap benchmark beyond FakeParts' faceswap category. No quantized or on-device run (though CNN encoders are tested).
+
+**How we differ.** This is the closest existing paper to our trajectory pillar: frozen backbone, patch-level trajectory roughness, training-free, strict-FPR evaluation, encoder-agnostic. Remaining differences: a recurrent (RWKV) backbone whose hidden state could carry the trajectory statistic across frames on-device; measured NPU latency and INT8 effects; codec re-encoding, cut and camera-motion stress tests; an rPPG branch.
+
+**Threat level: HIGH.** It already delivers training-free, patch-level, encoder-agnostic trajectory roughness with ultra-low-FPR evaluation and cross-real calibration, and beats ReStraV and D3 by large margins; any trajectory claim of ours must be benchmarked against SPLIT, not D3.
