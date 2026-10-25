@@ -161,3 +161,56 @@
 **How we differ.** Different input (landmarks vs learned features) and threat model (lip-sync vs AI video/face swap). But it is the best published template for our physics pillar: **a derivative-order energy ratio on trajectories, standardized on real videos only, with frame-rate normalisation and real-only threshold recalibration**. We should adopt its controls (fps resampling, real-only calibration, FPR reporting) and cite its finding that amplitude-type cues do not transfer.
 
 **Threat level: MEDIUM-LOW.** It occupies "tiny, CPU-real-time, trajectory-derivative deepfake detector with cross-generator and robustness results" for lip-sync only; it does not cover AI-generated video, learned-feature trajectories or NPU deployment, but reviewers will expect us to match its evaluation rigour.
+
+### A9. MG-RWKV: "Multi-Grained Context-Aware RWKV for Temporal Forgery Localization" (arXiv 2607.00902v1, Jul 2026; Tsinghua/Soochow)
+
+**What they do.** Temporal forgery **localization** (find the start/end of manipulated segments in long, untrimmed audio-visual sequences), not clip-level real/fake classification. Input is a sequence of **pre-extracted features** (TSN visual, BYOL-A audio), not pixels. Backbone: stacked **bidirectional RWKV-7** blocks (separate forward/backward parameters) with a Multi-Granularity Mixture of Experts (BiRWKV branches at dilation 1, 2, 4; top-2 routing from mean+max pooled activations), an FPN, ActionFormer-style anchor-free heads, and a cross-granularity consistency loss applied only in authentic regions.
+
+**Train/test data.** In-domain train/test on each benchmark: Lav-DF (audio-visual deepfakes on VoxCeleb2), TVIL (video inpainting on YouTube-VOS), Psynd (audio voice cloning), and AV-Deepfake1M (supplementary). **No cross-dataset evaluation.**
+
+**Headline numbers.** Lav-DF mAP **87.29** (AP@0.95 38.47 vs UMMAFormer 37.61; AP@0.5 98.92). TVIL AP@0.95 **71.31** vs 62.43. Psynd AP@0.95 90.09 vs 79.87. AV-Deepfake1M AP@0.5 87.60 / AP@0.95 24.53 vs DiMoDif 86.93 / 5.43 (DiMoDif keeps higher recall). **RWKV-7 vs Mamba backbone, same setup: 82.43 vs 80.15 mAP on Lav-DF**, at 34.3 vs 32.8 ms and 199 vs 187 MB.
+
+**Compute / latency / device.** RTX 3090. Full model **73.4 ms**, 274 MB, 56.2 M parameters per Lav-DF sequence (baseline uni-directional RWKV 34.3 ms); feature extraction (TSN, BYOL-A) is excluded from these numbers. Linear FLOPs/memory vs sequence length shown in a figure. No mobile or quantized run.
+
+**Stated limitations.** No limitations section. The supplementary notes visual-only methods collapse on AV-Deepfake1M (audio is essential there) and that MG-RWKV trades recall for precision.
+
+**What they do NOT test.** No AI-generated (text-to-video) content; no clip-level detection; no cross-dataset or unseen-generator transfer; no compression robustness; no edge deployment; RWKV sees frozen features, not raw frames.
+
+**How we differ.** Both use RWKV for forensics, but MG-RWKV is a server-side localization head on top of frozen features; ours would use **Vision-RWKV as the frame encoder itself**, quantized on a phone NPU, for clip-level AI-video/deepfake detection. Useful to us: it is published evidence that **RWKV-7 beats Mamba in a forgery task under identical settings**, and that RWKV's data-dependent decay suits "smooth context with abrupt anomalies".
+
+**Threat level: LOW.** Different task (temporal localization), different input (pre-extracted features), no edge or generalization claims; it supports, rather than pre-empts, "RWKV for video forensics".
+
+### A10. EfficientIML: "Efficient High-Resolution Image Manipulation Localization" (arXiv 2509.08583v1, Sep 2025; NYU/Zhejiang; short ICASSP-style paper)
+
+**What they do.** Pixel-level **image** manipulation localization (where in a still image was something inpainted/spliced). Builds on IML-ViT, replacing the ViT with **EfficientRWKV**, a three-stage backbone derived from **Vision-RWKV6**: each block splits channels into a global branch (Vision-RWKV6 recurrent attention), a local depthwise-conv branch and an identity branch; multi-scale decoder with edge-aware losses. Backbone pre-trained 1,000 epochs on ImageNet-1K with DeiT-style distillation (TResNet-L teacher). Also releases **SIF**, 1,228 Stable-Diffusion-2 inpainted images at ~1800×1200.
+
+**Train/test data.** (1) Train CASIA v2, test CASIA v1, Columbia, Coverage, NIST16, IMD, CIMD (a cross-dataset protocol for image forensics). (2) SIF 6:1 split, at 1024² and 2048².
+
+**Headline numbers.** CASIA-trained average pixel-F1 **42.6** (SHViT 38.3, MVSS 33.9, ViT-S 17.7), AUC average 83.2. SIF 2048²: F1 **78.0** vs PSCC 65.0. Ablation: EfficientRWKV vs ViT-S backbone F1 57.6 vs 23.8 on SIF; distillation pre-training +4.3 F1.
+
+**Compute / latency / device.** 19.8 M parameters; **21.7 GFLOPs at 1024²** (SHViT 95.6, MVSS 654.3) and **86.7 GFLOPs at 2048²**; 58.5 img/s at 1024² and 23.0 img/s at 2048². **Hardware for the throughput numbers is not stated.** No mobile/quantized run, although "on-device" is used as motivation.
+
+**Stated limitations.** None stated.
+
+**What they do NOT test.** No video or temporal signal; no real/fake classification; no compression or resizing robustness; no hardware-specific latency.
+
+**How we differ.** Same backbone family (Vision-RWKV) applied to forensics with an efficiency motivation, but for still-image localization on a GPU; ours targets video detection on an NPU with temporal statistics. It is useful prior evidence that a Vision-RWKV backbone transfers to forensic tasks and is FLOP-efficient at high resolution.
+
+**Threat level: LOW.** Image-only localization with no deployment measurement; it supports "Vision-RWKV is a good forensic backbone" and does not pre-empt any temporal or on-device claim.
+
+---
+
+### Part A summary: what the full texts changed versus doc 19 (abstract level)
+
+| Paper | Abstract-level impression (doc 19) | Full-text finding |
+|---|---|---|
+| ReStraV | Closest prior art | Confirmed; also: no robustness tests at all, real/fake from different source datasets, and its threshold drifts badly across real domains (66% actual FPR in SPLIT's cross-real test). |
+| D3 | Training-free, efficient | Confirmed; MobileNet-v3 keeps most of the signal (96.9 mAP on GenVideo), but near-zero recall at 0.1% FPR (SPLIT's evaluation). |
+| NSG-VD | "Physics-driven" competitor | Heavy diffusion-score method (0.36 s on RTX 3090, needs a real reference bank); no robustness tests; high recall but ~86% accuracy. |
+| SPLIT | Nearly our pipeline | **Stronger threat than doc 19 implied**: encoder-agnostic, training-free, best numbers at 0.1% FPR on ViF-Bench (2024-25 generators). |
+| MotionPhys | Direct physics competitor | Moderate numbers (84.8 AUC), no latency, **camera motion ignored**. |
+| HAAD | Physics trajectory statistic | **Single-image**; "trajectory" is a simulated latent rollout, not temporal. Threat downgraded. |
+| DeFakeQ | Direct on-device prior art | Image-only; phone, SoC and runtime unnamed; 25-50 ms; no NPU details. Claim space "measured NPU video detector" stays open. |
+| LADDER | Only stated CPU speed | Confirmed and richer: frame-rate confound, amplitude does not transfer but high-order/low-order ratio does, thresholds need real-only recalibration. |
+| MG-RWKV | RWKV forensics | Localization on frozen features, in-domain only; RWKV-7 > Mamba (82.43 vs 80.15). Threat low. |
+| EfficientIML | RWKV forensics | Image localization with a Vision-RWKV6 backbone; efficient but no device measurement. Threat low. |

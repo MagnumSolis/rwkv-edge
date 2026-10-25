@@ -2,8 +2,8 @@
 Phase 1 DONE: data/literature_map.csv (270 rows), docs/19-literature-map.md.
 Phase 2 (deep read) IN PROGRESS: docs/20-deep-read.md.
 - PDFs + text in scratchpad (NOT committed): <scratchpad>/pdf, <scratchpad>/txt/*.c (compacted text).
-- Decisive cards done: A1-A8 (ReStraV, D3, NSG-VD, SPLIT, MotionPhys, HAAD, DeFakeQ, LADDER).
-- Next: A9 MG-RWKV (2607.00902), A10 EfficientIML (2509.08583). Commit after every 2 cards.
+- Decisive cards done: ALL 10 (A1-A10) + Part A summary table.
+- Next: Part B short cards for remaining 20 of doc-19 top-30 (download PDFs, read in full, half-page each), then docs/21-landscape-summary.md.
 - Then Part B short cards for remaining doc-19 top-30, then docs/21-landscape-summary.md.
 Re-download command if scratchpad lost: curl -sSL -o <id>.pdf https://arxiv.org/pdf/<id>; pdftotext <id>.pdf (sleep 3 s between).
 Open questions: none.
