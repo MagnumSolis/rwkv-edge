@@ -12,7 +12,7 @@
 | M1 | Data generator + Gate G-D + gallery | DONE 2026-10-24: **G-D PASS** (0 failures, ~11k sequences, bit-identical rebuild) |
 | M2 | Seed 0 trained + Gate G-T + weights committed | DONE 2026-10-24: **G-T PASS** (val MSE 0.262 × copy-last) |
 | M3 | Seeds 1, 2 trained + Gate G-T + weights committed | DONE 2026-10-25: **G-T PASS** both (seed 1 ratio 0.247, seed 2 ratio 0.224) |
-| M4 | Scoring, evaluation, verdict, plots | TODO |
+| M4 | Scoring, evaluation, verdict, plots | DONE 2026-10-25: **PRE-REGISTERED VERDICT: FAIL** (wrong-reflection AUC 0.663 < 0.75) |
 | F1 | D6 follow-up (textured background), only after Lakshit's go-ahead | NOT STARTED |
 
 ---
@@ -360,3 +360,114 @@ I ran the full scoring and evaluation pipeline on seed 0 alone, to catch bugs ea
   2. Or say how the §6.4 bug-STOP should treat non-learned baselines from now on, for example
      "AUC < 0.5 on the learned detectors (S1/S2) stops; baselines are only flagged". That
      changes the protocol, not the criteria, but it is still your call.
+
+### 2026-10-25 — M4: 3-seed evaluation → **PRE-REGISTERED VERDICT: FAIL**
+- **Commands:** `python3 score.py --seed S` for S in 0, 1, 2 (seed 0's scores are from M2b, same
+  weights), then `python3 evaluate.py`.
+- **Inputs:** 3 core models, each passing Gate G-T: val MSE ratio to copy-last 0.262 / 0.247 / 0.224.
+- **Outputs:** `results/metrics.json`, `results/{roc,hist_s1max,event_aligned,auc_bars}.png`.
+- **Bug checks on the learned detectors S1 and S2** (NaN, identical scores, differences before t*,
+  AUC < 0.5): all clean.
+- **D9 flags** (baselines, not a STOP): B-diff-mean AUC on wrongrefl is 0.497 on every seed, as
+  diagnosed in M2b.
+- One automatic STOP fired on a *follow-up* detector (F1c). It does not touch the verdict
+  detector. See §11.
+
+**Verdict detector S1-max** (mean ± std over 3 seeds; bootstrap 95% CI, D8; τ fitted per seed on
+the val fakes, D4):
+
+| Fake | AUC | 95% CI | recall at τ |
+|---|---|---|---|
+| (a) teleport | 0.946 ± 0.013 | [0.938, 0.953] | 0.980 |
+| (b) velocity change | 0.850 ± 0.022 | [0.836, 0.862] | 0.912 |
+| (c) jitter | 0.936 ± 0.013 | [0.927, 0.944] | 0.976 |
+| (d) wrong reflection | **0.663 ± 0.025** | [0.651, 0.675] | 0.705 |
+
+| Hard negative | FAR at τ | 95% CI |
+|---|---|---|
+| (h1) occlusion | 0.635 ± 0.053 | [0.567, 0.706] |
+| (h2) scene cut | 0.998 ± 0.001 | [0.996, 1.000] |
+| (h3) camera pan | 0.778 ± 0.002 | [0.737, 0.817] |
+| ordinary real (context, not a criterion) | 0.413 ± 0.038 | [0.358, 0.456] |
+
+**Applying the §2 rules literally:**
+- One fake type has AUC < 0.75: wrong reflection at 0.663, with its whole CI below 0.75.
+- So the verdict is **FAIL**.
+- Velocity change (0.850) is also below the 0.90 bar.
+- All three hard negatives would also fail the 10% FAR bar.
+
+**Secondary detectors** (do not affect the verdict; AUC mean over 3 seeds):
+
+| Detector | teleport | vchange | jitter | wrongrefl | FAR occl. | FAR cut | FAR pan | FAR ordinary |
+|---|---|---|---|---|---|---|---|---|
+| **S1-max (verdict)** | 0.946 | 0.850 | 0.936 | 0.663 | 0.635 | 0.998 | 0.778 | 0.413 |
+| S1-mean | 0.688 | 0.609 | 0.857 | 0.546 | 0.952 | 0.989 | 0.844 | 0.670 |
+| S2-max (latent accel.) | 0.891 | 0.618 | 0.782 | 0.521 | 0.718 | 0.999 | 0.803 | 0.670 |
+| S2-mean | 0.585 | 0.543 | 0.633 | 0.503 | 0.848 | 0.980 | 0.826 | 0.790 |
+| B-diff-max | 0.634 | 0.548 | 0.600 | 0.508 | 0.973 | 0.994 | 0.849 | 0.811 |
+| B-diff-mean | 0.515 | 0.511 | 0.515 | 0.497 ⚑ | 0.973 | 0.968 | 0.820 | 0.886 |
+| B-cent-max | 0.904 | 0.615 | 0.781 | 0.515 | 0.764 | 0.998 | 0.779 | 0.736 |
+| B-cent-mean | **0.953** | 0.704 | **0.976** | 0.519 | 0.706 | 0.998 | 0.775 | 0.620 |
+
+⚑ = flagged under D9. Every detector's own τ is fitted on the val fakes using that same score (D12).
+
+**Other numbers:**
+- *Localization:* S1's peak frame is within 1 frame of the true event for 98.0% of teleports,
+  85.9% of velocity changes and 69.7% of wrong reflections.
+- *Paired win-rate at the event frame:* the fake's per-frame error beats its paired honest twin's
+  in 99.8% of teleports (t*), 89.9% of jitters (t*), 99.0% of velocity changes (t*+1) and
+  83.7% of wrong reflections (t*+1).
+- *Honest-bounce surprise:* at honest bounce frames the model's error is 1.58× its error elsewhere
+  (1.52 / 1.57 / 1.64 per seed).
+
+**Against the expectations written before running (§7):**
+
+| | Predicted | Measured |
+|---|---|---|
+| teleport AUC | ≈ 0.99 | 0.946 |
+| vchange AUC | ≈ 0.95 | 0.850 |
+| jitter AUC | ≈ 0.90 | 0.936 |
+| wrongrefl AUC | 0.85–0.95 | **0.663** |
+| occlusion FAR | ≤ 10% | **63.5%** |
+| cut FAR | ≫ 10% | 99.8% ✓ |
+| pan FAR | > 10% | 77.8% ✓ |
+| verdict | PARTIAL | **FAIL** |
+
+The two biggest surprises: wrong reflections are far harder than expected, and occlusion causes
+false alarms.
+
+**What it means, in plain language:**
+- **The physics sense is real, but it's local.** Line each fake up with its honest twin at the
+  moment of the trick, and the model is more surprised by the fake 84–100% of the time. The
+  "goalkeeper" does flinch at every trick, at the right moment.
+- **One flinch per clip is a poor judge.** The verdict rule takes the single biggest flinch in a
+  clip. Honest clips have big flinches too:
+  - two digits on screen roughly double the error;
+  - an honest bounce raises it about 1.6×;
+  - a heavy overlap raises it further.
+
+  So a wrong bounce, which is just "a bounce, but at the wrong angle", hides among honest
+  bounces (AUC 0.66). To catch 90% of fakes, the threshold has to sit so low that 41% of
+  perfectly ordinary clips set it off.
+- **"Acceleration" doesn't help; it hurts.** The raw latent-acceleration score S2 is worse than
+  the learned error S1 on every fake: 0.891 vs 0.946, 0.618 vs 0.850, 0.782 vs 0.936,
+  0.521 vs 0.663. Every honest bounce *is* an acceleration spike, so flagging acceleration flags
+  honest physics. The doc-01 rule "fire when observed acceleration > τ" is falsified as stated.
+  Whatever acceleration information helps is the part the learned predictor already uses.
+- **A trivial baseline beats the learned model on two fakes.** B-cent-mean is the average
+  acceleration of the picture's centre of brightness, with no learning at all. It beats S1-max on
+  teleport (0.953 vs 0.946) and jitter (0.976 vs 0.936). On wrong reflection it is at chance
+  (0.519). So for "jumpy" fakes the 105k-parameter model adds nothing over arithmetic. Its
+  advantage is only on velocity change and wrong reflection, where it is still too weak.
+- **Real-world discontinuities break it completely.** Scene cuts trigger 99.8% of the time and
+  pans 77.8%, as predicted. Occlusion triggers 63.5%, which was not predicted.
+
+**Bottom line:**
+- The cheapest falsification test of the HOFAR premise **fails** under the pre-registered rules.
+- A next-frame predictor trained on honest motion, judged by its largest per-clip error, can't
+  reliably separate subtly broken physics (a wrong bounce angle, and to a lesser degree a velocity
+  change) from honest physics. It also can't tell broken physics apart from ordinary editing and
+  camera events.
+- What survives: the per-moment surprise signal is genuine (84–100% paired win-rates). The failure
+  is in how a clip is judged and in honest events looking surprising, which is what the
+  exploratory follow-ups (§11) probe.

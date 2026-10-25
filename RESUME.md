@@ -5,6 +5,7 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 
 ## Done
 - M0 (2026-10-24): doc 18 pre-registration + this file.
+- M4 (2026-10-25): 3-seed evaluation; PRE-REGISTERED VERDICT = FAIL (wrongrefl AUC 0.663 < 0.75).
 - M3 (2026-10-25): seed 2 trained, G-T PASS (ratio 0.224), weights committed; seeds 1-2 scored.
 - M3a (2026-10-25): seed 1 trained, G-T PASS (ratio 0.247), weights committed. Follow-up code
   (fresh/tex data, F1 scores, F2 stop rule, fp16 weights) written but NOT run; core data verified
@@ -13,7 +14,7 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 - M1 (2026-10-24): generator + Gate G-D PASS; data in ~/hofar-work/data (rebuild: `python3 check_data.py`, ~1 min).
 
 ## Running
-- M4 evaluation (next: `python3 evaluate.py`). Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
+- §11 follow-up pre-registration (next). Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
   (B-diff-mean AUC wrongrefl 0.497 < 0.5; diagnosed as chance-level blindness by construction).
   See doc 18 §10 M2b.
 
