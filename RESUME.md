@@ -9,7 +9,7 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 - M1 (2026-10-24): generator + Gate G-D PASS; data in ~/hofar-work/data (rebuild: `python3 check_data.py`, ~1 min).
 
 ## Running
-- nothing. **STOPPED** (2026-10-24 ~22:15 UTC): automatic bug-STOP in the seed-0 pipeline check
+- M3 training seed 1 (resumed 2026-10-25 after ruling D9). Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
   (B-diff-mean AUC wrongrefl 0.497 < 0.5; diagnosed as chance-level blindness by construction).
   See doc 18 §10 M2b.
 
@@ -20,9 +20,9 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
   (if ~/hofar-work/data is gone after a VM reclaim: `python3 check_data.py` first, ~1 min)
 
 ## Open questions
-- WAITING FOR LAKSHIT: accept the M2b diagnosis (B-diff is blind to wrong reflections by
-  construction) and continue M3/M4? Or change how §6.4 treats non-learned baselines?
-- Otherwise none. After M4: report the verdict and WAIT for Lakshit before starting the D6 follow-up.
+- none. D9 (2026-10-25) resolved the M2b STOP. After M4: write doc 18 §11 (F1-F3 + D10-D12 text
+  from the approved plan, /root/.claude/plans/branch-for-this-session-swift-cake.md) and commit
+  it BEFORE running any follow-up; then F1 -> F2 -> F3 without waiting. After M4: report the verdict and WAIT for Lakshit before starting the D6 follow-up.
 
 ## Process rule (Lakshit, 2026-10-24, binding for this branch)
 - Run EVERY training/eval chunk as a FOREGROUND command and wait for it to finish. Never start

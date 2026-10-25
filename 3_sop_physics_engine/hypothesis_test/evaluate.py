@@ -16,6 +16,7 @@ import config as C
 DETECTORS = ("s1", "s2", "bdiff", "bcent")
 AGGS = ("max", "mean")
 VERDICT = ("s1", "max")
+LEARNED = ("s1", "s2")
 LABEL = {"s1": "S1 learned next-frame error", "s2": "S2 latent acceleration",
          "bdiff": "B-diff frame difference", "bcent": "B-cent centroid acceleration"}
 
@@ -48,7 +49,7 @@ def main():
     args = ap.parse_args()
     seeds = args.seeds
     rng = np.random.default_rng(12345)
-    stops = []
+    stops, flags = [], []
 
     # ---------------------------------------------------------------- load + bug checks
     S = {s: {} for s in seeds}
@@ -118,10 +119,12 @@ def main():
         m["localization_s1"] = loc
         per_seed[s] = m
         for key in m:
-            if key.startswith(("s1", "s2", "bdiff", "bcent")):
+            if key.startswith(DETECTORS):
                 for f, v in m[key]["auc"].items():
                     if v < 0.5:
-                        stops.append(f"seed {s} {key} AUC({f}) = {v:.3f} < 0.5")
+                        msg = f"seed {s} {key} AUC({f}) = {v:.3f} < 0.5"
+                        # D9: STOP only for learned detectors; baselines are flagged
+                        (stops if key.startswith(LEARNED) else flags).append(msg)
 
     # ---------------------------------------------------------------- mean over seeds + CIs
     summary = {}
@@ -148,7 +151,7 @@ def main():
     vkey = "-".join(VERDICT)
     verdict = summary[vkey]["band"]
     out = {"seeds": seeds, "verdict_detector": vkey, "verdict": verdict,
-           "bug_stops": stops, "summary": summary, "localization_s1": loc,
+           "bug_stops": stops, "flags_D9": flags, "summary": summary, "localization_s1": loc,
            "per_seed": {str(s): per_seed[s] for s in seeds},
            "notes": {"tau": "10th percentile of pooled val-fake scores, per seed (D4)",
                      "far": "fraction of test set with score > tau",
@@ -158,6 +161,8 @@ def main():
         json.dump(out, f, indent=1)
     plots(S, seeds, summary)
     print_tables(summary, loc, verdict, vkey)
+    if flags:
+        print("\nFLAGGED (non-learned baselines, D9; not a STOP):\n  " + "\n  ".join(flags))
     if stops:
         print("\nBUG-STOP:\n  " + "\n  ".join(stops[:30]))
         sys.exit(4)

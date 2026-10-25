@@ -11,7 +11,7 @@
 | M0 | This doc (pre-registration) + RESUME.md | DONE 2026-10-24 |
 | M1 | Data generator + Gate G-D + gallery | DONE 2026-10-24: **G-D PASS** (0 failures, ~11k sequences, bit-identical rebuild) |
 | M2 | Seed 0 trained + Gate G-T + weights committed | DONE 2026-10-24: **G-T PASS** (val MSE 0.262 × copy-last) |
-| M3 | Seeds 1, 2 trained + Gate G-T + weights committed | **STOPPED 2026-10-24** before starting: automatic bug-STOP fired in the seed-0 pipeline check (§10, M2b). Waiting for Lakshit |
+| M3 | Seeds 1, 2 trained + Gate G-T + weights committed | IN PROGRESS (resumed 2026-10-25 after ruling D9) |
 | M4 | Scoring, evaluation, verdict, plots | TODO |
 | F1 | D6 follow-up (textured background), only after Lakshit's go-ahead | NOT STARTED |
 
@@ -168,7 +168,8 @@ context there, and t* ∈ [6, 14] is inside the window.
    - secondary: localization, the fraction of fakes (a), (b), (d) where argmax_t r_t is within
      1 frame of t*.
 4. **Automatic bug-STOPs:**
-   - any AUC < 0.5;
+   - any AUC < 0.5 on a **learned** detector (S1, S2). For the non-learned baselines (B-diff,
+     B-cent), an AUC < 0.5 is only **flagged** in the results (D9, amended 2026-10-25);
    - paired real and fake scores identical (max |Δ| < 1e-9);
    - NaN or Inf anywhere;
    - paired real and fake per-frame scores differing **before** t*. That would mean the scoring
@@ -216,6 +217,7 @@ context there, and t* ∈ [6, 14] is inside the window.
 | D6 | 2026-10-24 | Pre-registered **follow-up**: textured static background (fixed low-contrast texture, same for train and test), same criteria, protocol and 3 seeds. Runs only after the core verdict and Lakshit's go-ahead | Tests whether visible background motion changes the pan result. Reported separately; it never changes the core verdict |
 | D7 | 2026-10-24 | After each seed, commit only its final state_dict (fp32, < 1 MB) to `3_sop_physics_engine/hypothesis_test/results/weights/seed{S}.pt`. No optimizer state, no mid-training checkpoints | Evaluation can be rerun after a VM reclaim without retraining |
 | D8 | 2026-10-24 | Bootstrap 95% CIs (1000 resamples) for every AUC and FAR in the verdict table; the verdict uses point estimates | Borderline results should look borderline |
+| D9 | 2026-10-25 | **Decided AFTER seeing the seed-0 pilot (M2b).** The automatic AUC < 0.5 STOP applies only to the learned detectors (S1, S2). For non-learned baselines (B-diff, B-cent), AUC < 0.5 is FLAGGED in the results, not a STOP | B-diff is blind by construction to fakes that keep the speed. This changes the protocol, not the criteria; the frozen criteria and the verdict detector (S1-max) are untouched |
 
 ## 10. Live log
 
