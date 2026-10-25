@@ -580,3 +580,34 @@ leaves the texture, G-D assertion), D12 (one τ per score, fitted on val fakes).
 in §9.
 
 ### §11 live log
+
+#### 2026-10-25 — F1 blocked: automatic bug-STOP on F1c (diagnosed as by-construction; waiting for Lakshit)
+- **What fired:** the M4 run computed the F1 variants on the existing test set (see the order
+  disclosure above). F1c-max (robust z) scored jitter AUC **0.407 / 0.381 / 0.360** (seeds
+  0 / 1 / 2). Under D9 plus §11 the F1 variants count as learned detectors, so AUC < 0.5 is a
+  STOP. No other STOP fired. S1 and S2 are clean.
+- **Diagnosis: not a bug; it is how self-normalization behaves on a *sustained* fake.**
+  - Jitter lasts from t* to the end of the clip, covering 59% of the scoring window on average.
+  - It therefore raises the clip's own median error (in 99.1–99.5% of pairs) and its MAD (in
+    97.9–98.5% of pairs). The raw peak S1 is still higher than the honest twin's in 98.6–99.5% of
+    pairs.
+  - Dividing by the clip's own (now inflated) typical error makes the jittered clip look *less*
+    spiky than an honest clip with one isolated bounce.
+  - Split by how much of the clip is jittered: F1c's AUC is 0.63–0.65 when jitter starts late
+    (t* ≥ 12, few frames) and 0.22–0.29 when it starts early (t* < 12, most of the clip).
+  - Plain language: if the "goalkeeper" grades each flinch against its own average in that clip,
+    a clip that is shaky from start to finish teaches it that shaking is normal.
+- **Existing-test-set F1 numbers** (seed-mean AUC teleport / vchange / jitter / wrongrefl;
+  min-over-fakes in brackets):
+  - F1a: 0.899 / 0.805 / 0.674 / 0.666 [0.666]
+  - F1b: 0.912 / 0.828 / 0.808 / 0.674 [0.674]
+  - F1c: 0.869 / 0.773 / 0.383 / 0.649 [0.383]
+
+  The pre-registered selection rule has **not** been run, and the fresh set has **not** been built
+  or scored.
+- **Decision needed from Lakshit:**
+  1. Accept the diagnosis and let F1 proceed as pre-registered (select with the rule, then confirm
+     once on the fresh set), with F1c's sub-0.5 jitter AUC flagged instead of stopping.
+  2. Or rule otherwise.
+
+  F2 and F3 are queued after F1 and nothing has run for them.

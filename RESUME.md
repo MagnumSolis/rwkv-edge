@@ -5,6 +5,7 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 
 ## Done
 - M0 (2026-10-24): doc 18 pre-registration + this file.
+- §11 (2026-10-25): F1-F3 + D10-D12 pre-registered, commit edbd254.
 - M4 (2026-10-25): 3-seed evaluation; PRE-REGISTERED VERDICT = FAIL (wrongrefl AUC 0.663 < 0.75).
 - M3 (2026-10-25): seed 2 trained, G-T PASS (ratio 0.224), weights committed; seeds 1-2 scored.
 - M3a (2026-10-25): seed 1 trained, G-T PASS (ratio 0.247), weights committed. Follow-up code
@@ -14,20 +15,21 @@ Approved plan: doc 18 §1–§9, including decisions D1–D8. Pre-registered cri
 - M1 (2026-10-24): generator + Gate G-D PASS; data in ~/hofar-work/data (rebuild: `python3 check_data.py`, ~1 min).
 
 ## Running
-- §11 follow-up pre-registration (next). Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
+- nothing. **STOPPED** 2026-10-25: automatic bug-STOP on F1c (jitter AUC 0.36-0.41 < 0.5; diagnosed
+  as by-construction for sustained fakes). See doc 18 §11 live log. §11 committed at edbd254. Earlier STOP (2026-10-24): bug-STOP in the seed-0 pipeline check
   (B-diff-mean AUC wrongrefl 0.497 < 0.5; diagnosed as chance-level blindness by construction).
   See doc 18 §10 M2b.
 
 ## Exact next command
-- M3: (foreground, repeat each until DONE; ~7 chunks per seed)
-  `cd /home/user/rwkv-edge/3_sop_physics_engine/hypothesis_test && python3 train.py --seed 1` then `--seed 2`
-- M4: `python3 score.py --seed S` for S in 0 1 2, then `python3 evaluate.py`
-  (if ~/hofar-work/data is gone after a VM reclaim: `python3 check_data.py` first, ~1 min)
+- After Lakshit's ruling on the F1c STOP:
+  `cd /home/user/rwkv-edge/3_sop_physics_engine/hypothesis_test && python3 f1_select.py`
+  then `python3 check_data.py --mode fresh`, then `python3 score.py --seed S --tags fresh` (S=0,1,2),
+  then `python3 evaluate.py --test-tag fresh`. Then F2: `python3 train.py --variant big --seed 0`
+  (foreground chunks until DONE), F3: `python3 check_data.py --mode tex`, `train.py --variant tex`.
 
 ## Open questions
-- none. D9 (2026-10-25) resolved the M2b STOP. After M4: write doc 18 §11 (F1-F3 + D10-D12 text
-  from the approved plan, /root/.claude/plans/branch-for-this-session-swift-cake.md) and commit
-  it BEFORE running any follow-up; then F1 -> F2 -> F3 without waiting. After M4: report the verdict and WAIT for Lakshit before starting the D6 follow-up.
+- WAITING FOR LAKSHIT: F1c bug-STOP (doc 18 §11 live log). Proceed with F1 as pre-registered and
+  flag F1c's jitter AUC, or rule otherwise?
 
 ## Process rule (Lakshit, 2026-10-24, binding for this branch)
 - Run EVERY training/eval chunk as a FOREGROUND command and wait for it to finish. Never start
