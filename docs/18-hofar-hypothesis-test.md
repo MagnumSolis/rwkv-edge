@@ -11,7 +11,7 @@
 | M0 | This doc (pre-registration) + RESUME.md | DONE 2026-10-24 |
 | M1 | Data generator + Gate G-D + gallery | DONE 2026-10-24: **G-D PASS** (0 failures, ~11k sequences, bit-identical rebuild) |
 | M2 | Seed 0 trained + Gate G-T + weights committed | DONE 2026-10-24: **G-T PASS** (val MSE 0.262 × copy-last) |
-| M3 | Seeds 1, 2 trained + Gate G-T + weights committed | IN PROGRESS (resumed 2026-10-25 after ruling D9) |
+| M3 | Seeds 1, 2 trained + Gate G-T + weights committed | DONE 2026-10-25: **G-T PASS** both (seed 1 ratio 0.247, seed 2 ratio 0.224) |
 | M4 | Scoring, evaluation, verdict, plots | TODO |
 | F1 | D6 follow-up (textured background), only after Lakshit's go-ahead | NOT STARTED |
 
