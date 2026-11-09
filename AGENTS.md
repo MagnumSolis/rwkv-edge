@@ -1,40 +1,53 @@
-# AGENTS.md — Vision-RWKV Edge Quantization (MLEE, BITS Pilani)
+# AGENTS.md: rwkv-edge
 
-You are assisting Aditya Pradhan on Vision-RWKV edge quantization: mixed-precision INT8 PTQ
-of Vision-RWKV (O(N) vision backbone) running bare-metal on the Hexagon NPU of a
-OnePlus 15R (SM8845, Snapdragon 8 Gen 5). Academic Semester-1 MLEE project; feeds a
-Semester-2 SOP (HOFAR trajectory physics) and an eventual on-device deepfake-detection product.
+You are the hands-on coding agent for this repository. Vibe (Aditya's chat agent) handles architecture, specs, decision docs, and PR review from the GitHub side; you implement, run the toolchain, and package results. Read this file completely before starting any task. CLAUDE.md is a symlink to this file.
 
-## Project facts you must respect
+## 1. What this project is
 
-- Team: Aditya Pradhan & Lakshit Tanwar; supervisor Prof. Ritesh Vyas (BITS Pilani).
-- Target: SM8845 → Hexagon HTP arch **v81** → QNN socModel **97**, VTCM 8 MB.
-- Core technical thesis: uniform INT8 PTQ **collapses the RWKV recurrent state** (rounding errors
-  compound through the a_t/b_t accumulators). The fix: INT8 for dense projections (W_r, W_k, W_v)
-  + FP16 for the recurrent WKV loop, via onnxruntime.quantization node exclusion.
-- Deliverable targets: 16–25 ms/frame NPU latency (≤25 ms contract, 16.6 ms 60fps stretch),
-  ~75% memory reduction (~110 MB → ~28 MB), cosine similarity FP32-vs-quantized ≥ 0.98.
-- Headless ADB benchmarking IS the deliverable methodology. NO app UI in the academic phase.
+Edge optimization of Vision-RWKV (linear-complexity O(N) vision backbone, arXiv:2403.02308, ICLR 2025 Spotlight) on the Hexagon NPU of a OnePlus 15R. MLEE Semester-1 course project at BITS Pilani, feeding a Semester-2 SOP: a HOFAR-style trajectory physics head (HOFAR, arXiv:2503.08032, is an image-generation paper whose second-order flow-matching supervision we borrow; it is not a detection method).
 
-## Environment (host "wheel-of-fortune", Ubuntu 24.04 native)
+Team: Aditya Pradhan and Lakshit Tanwar. Supervisor: Prof. Ritesh Vyas (BITS Pilani).
 
-- Qualcomm QAIRT SDK v2.51 at ~/qnn/qairt/2.51.0.260929 (QNN_SDK_ROOT / QAIRT_SDK_ROOT).
-- conda env `qnn`: onnx 1.16.1, onnxruntime 1.19.2, onnxsim 0.8.1 (SDK tooling; needs libc++1).
-- conda env `torch`: PyTorch / VRWKV export.
-- Proven sandbox: ~/qnn/hello. Device deploy dir: /data/local/tmp/qnn (adb push).
-- Runtime stack pushed from $QAIRT_SDK_ROOT/lib/aarch64-android/: qnn-net-run,
-  libQnnSystem.so, libQnnHtp.so, libQnnHtpV81Stub.so + libQnnHtpV81Skel.so
-  (v81 stub/skel MUST match device arch).
+## 2. Current state (as of 2026-11-09)
 
-## Golden pipeline (verified Oct 2026 — output matched NumPy reference)
+Semester 1 is CLOSED (PR #3 merged into main, merge commit 6ac51dd). Final measured table (source of truth: docs/14-final-results.md section 2; OnePlus 15R Hexagon v81, SNPE-HTP runtime, 50-frame runs):
 
-### A — ONNX → DLC (host)
+| Variant | Graph | Ops | Cosine vs FP32 | Latency mean (ms) | DLC size |
+|---|---|---|---|---|---|
+| FP32 | unrolled | 23,007 | 0.999993 | 521.0 | 52.4 MB |
+| naive INT8 | unrolled | 23,007 | 0.283 (collapsed) | 476.9 | 20.9 MB |
+| mixed INT16+clip | unrolled | 23,007 | 0.316 (invalid, 8-bit flavor) | 526.9 | 25.7 MB |
+| FP32 | cumsum | 2,288 | 0.999995 | 64.5 | 26.0 MB |
+| naive INT8 | cumsum | 2,288 | 0.063 (collapsed) | 56.8 | 7.57 MB |
+| mixed INT16/INT8 | cumsum | 2,288 | 0.9968 (gate pass) | 118.2 | 7.78 MB |
+
+Gates: cosine >= 0.98 PASS (0.9968); memory ~75% EXCEEDED (-85%, 7.78 MB vs 52.4 MB); latency 16-25 ms MISS (64.5 ms, cause proven).
+
+- Latency is DISPATCH-bound, not compute-bound: 2,288 ops x ~21 us/op ~= 48 ms of the 64.5 ms (docs/10, Oct 23 explainer session). The Q-shift Slice/Transpose chains (~900 ops) pay ~19 ms.
+- Quantized is 1.8x SLOWER than FP32 on QAIRT 2.51 (no native 16-bit HTP flavor; 16-bit activations route through the 8-bit-flavor path). FP32 = speed-optimal profile; mixed INT16/INT8 = memory-optimal profile. Quantization owns the memory deliverable, NOT latency.
+- The SNPE route (snpe-net-run --use_dsp) is the deliverable runtime path.
+
+Current phase: Nov 20 submission packaging (report, A3 poster, Pareto plot) on branch docs/mlee-submission. No model, QNN, or device work in this sprint. Semester-2 fusion work (Tier-2 Q-shift fusion, Tier-3 fused WKV op) starts after submission; every new decision becomes a numbered entry in doc 13 (currently #1 to #7).
+
+Key docs: 14 (final results), 12 (explainer), 13 (decision index), 10 (device log), 15 (S2 roadmap), 16 (teammate handoff). Docs 01-16 are the submitted record: do not modify or delete them.
+
+## 3. Environment
+
+- Host: Ubuntu 24.04, user visionary-solis, AMD iGPU (no CUDA). This repo: ~/rwkv-edge (github.com/MagnumSolis/rwkv-edge, private). ~/qnn is the SDK/toolchain workspace (SDK, ~/qnn/hello sandbox, real-frame inputs, ctx_* binaries, demo_run_* artifacts) and is NOT a git repo.
+- SDK: Qualcomm QAIRT v2.51.0.260929 at ~/qnn/qairt/2.51.0.260929. QAIRT_SDK_ROOT / QNN_SDK_ROOT point there. apt package libc++1 required.
+- conda env `qnn`: onnx 1.16.1, onnxruntime 1.19.2, onnxsim 0.8.1 (toolchain work).
+- conda env `torch`: PyTorch (VRWKV export).
+- SDK python wrappers need: export SNPE_ROOT=$QAIRT_SDK_ROOT; export PYTHONPATH=$SNPE_ROOT/lib/python:$PYTHONPATH (else "No module named 'qti'").
+- Device: OnePlus 15R. SM8845 = Snapdragon 8 Gen 5 = Hexagon HTP arch v81 = QNN socModel 97, VTCM 8 MB. Deploy dir /data/local/tmp/qnn. Phone work is Aditya's, not the agent's.
+- Device runtime: push from $QAIRT_SDK_ROOT/lib/aarch64-android/: (a) qnn-net-run + libQnnSystem.so + libQnnHtp.so + libQnnHtpV81Stub.so + libQnnHtpV81Skel.so (v81 stub/skel must match device arch), and (b) the SNPE runtime (snpe-net-run and SNPE HTP libs), because quantized DLCs REQUIRE the SNPE route (pitfall 11).
+
+## 4. Golden pipelines
+
+### 4a. FP32 graphs: ONNX -> DLC -> HTP context binary -> device
 
     $QAIRT_SDK_ROOT/bin/x86_64-linux-clang/snpe-onnx-to-dlc \
         --input_network model.onnx \
         -o model.dlc
-
-### B — DLC → HTP context binary for SM8845 (host)
 
     $QAIRT_SDK_ROOT/bin/x86_64-linux-clang/qnn-context-binary-generator \
         --dlc_path model.dlc \
@@ -45,9 +58,7 @@ Semester-2 SOP (HOFAR trajectory physics) and an eventual on-device deepfake-det
         --output_dir ctx \
         --log_level info
 
-Output: ctx/model_htp.bin.SM8845.bin (the .SM8845 suffix is added automatically).
-
-### C — Execute on device
+Output gets auto-renamed to model_htp.bin.SM8845.bin.
 
     DEVICE_DIR=/data/local/tmp/qnn
     adb push ctx/model_htp.bin.SM8845.bin $DEVICE_DIR/
@@ -60,61 +71,82 @@ Output: ctx/model_htp.bin.SM8845.bin (the .SM8845 suffix is added automatically)
         --input_list input_list.txt \
         --log_level verbose"
 
-For benchmarks: --profiling_level detailed + high-performance power profile.
+The --backend_extensions_lib_path flag is MANDATORY: without it the generator silently compiles for host-default arch (v68/UNKNOWN_SDM) and the binary still runs, but on the wrong Hexagon generation.
 
-## I/O formats
+qnn-net-run input_list.txt syntax: first line "# <tensor_name>", next line the filename.
 
-- Inputs: RAW binary little-endian float32. File size MUST equal the tensor extent in bytes
-  (1×16 floats = 64 bytes). Write with numpy .tobytes(). Text float files FAIL.
-- input_list.txt: first line "# <tensor_name>", next line the filename.
-- Outputs: output/Result_0/<tensor>.raw + output/execution_metadata.yaml.
+### 4b. Quantized graphs: SNPE route (deliverable path)
 
-## Hard-won pitfalls — check before debugging anything
+Quantized DLCs do NOT execute via the QNN context-binary route (qnn-net-run --retrieve_context) on this device + QAIRT 2.51: skelExecute err 1003 / cDSP qurt_exit crash, even for a single INT8 MatMul (matq18 repro). The SNPE on-device runtime executes the SAME quantized DLCs correctly:
 
-1. `--dlc` is NOT a flag of snpe-onnx-to-dlc; the output flag is `-o`.
-2. ONNX ir_version 14 vs SDK checker v10 warnings are BENIGN — conversion still succeeds. Don't chase.
-3. `--backend_extensions_lib_path libQnnHtpNetRunExtensions.so` is MANDATORY for SoC-correct
-   compilation. Without it the generator silently compiles for host-default arch (v68/UNKNOWN_SDM);
-   the binary still runs but on the wrong Hexagon generation.
-4. qnn-net-run inputs are raw binary, not text (see I/O formats).
-5. Context binary gets renamed with .SM8845 suffix — reference the suffixed name in --retrieve_context.
-6. HTP stub/skel version must be v81 for SM8845 / 8 Gen 5 (v73/v75 are 8-Gen-2-class).
-7. Device env vars (LD_LIBRARY_PATH, ADSP_LIBRARY_PATH) are mandatory.
-8. Avoid the qnn-onnx-converter → qnn-model-lib-generator route unless asked: it needs *.cpp naming
-   plus ndk-build/Android NDK; context binaries with --retrieve_context are the chosen path.
+    adb push model_quant.dlc $DEVICE_DIR/
+    adb shell "cd $DEVICE_DIR && \
+      export LD_LIBRARY_PATH=$DEVICE_DIR && \
+      export ADSP_LIBRARY_PATH=\"$DEVICE_DIR;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp\" && \
+      snpe-net-run --container model_quant.dlc \
+        --input_list input_list_snpe.txt \
+        --use_dsp"
 
-## Current status & remaining roadmap (as of Oct 2026)
+snpe-net-run input_list format DIFFERS from qnn-net-run: plain ABSOLUTE device paths, one per line, NO "# tensor" header. The header form fails with the misleading "error_code=204; One or more specified output layers don't exist". Measure timing on the HOST around adb calls (pitfall 14).
 
-DONE: SDK installed, envs pinned, converter routes explored (DLC chosen), SM8845 context-binary
-compilation working, full ADB deployment, NPU inference verified on real silicon (hand-built
-MatMul graph matched NumPy reference).
+### 4c. I/O rules
 
-TODO (in order):
-1. VRWKV-Tiny export: clone OpenGVLab/Vision-RWKV, load pretrained Tiny, strip head (nn.Identity),
-   export static ONNX opset 17 at 224×224×3, verify in onnxruntime, inspect in Netron.
-2. WKV op decision: prefer unrolling Bi-WKV into primitive ops (Exp/Mul/Add/Div — decay is static)
-   over a QNN custom-op package; study the SDK word_rnn example for recurrent graph patterns.
-3. Mixed-precision PTQ: calibration reader with 100–200 raw frames; run naive full-INT8 FIRST to
-   measure collapse (motivating data point); SQNR sensitivity profiling; build nodes_to_exclude
-   for the recurrent state nodes; produce vrwkv_int8_mixed.onnx; verify cosine similarity.
-4. Deploy real model via the golden pipeline; watch the compile log's DDR bandwidth summary for
-   WKV memory-boundedness.
-5. Benchmark & report: 20–50 sequential frames (recurrent-state stability), detailed profiling,
-   Pareto frontier plot for Prof. Vyas.
+- Inputs are RAW binary, little-endian float32; file size must equal the tensor extent in bytes (numpy .tobytes()). Text float files fail with "file size should match the tensor extent".
+- Always run qairt-dlc-info on the DLC BEFORE device runs and check input dims: the converter silently transposes CumSum graphs to NHWC [1,224,224,3] raw input.
+- Quantized DLCs inherit the source model's graph name (e.g. vrwkv_cumsum_all_int16.dlc prints "graph vrwkv_cumsum_fp32_ovr"). Not a bug.
 
-Open unknowns: whether QNN cleanly inserts dtype conversion between INT8 GEMMs and FP16 recurrent
-subgraph; calibration data source (ImageNet-1k val vs real video frames); WKV unrolled vs custom op.
+## 5. Pitfall catalog (check before debugging anything)
 
-Fallback if Hexagon compilation of the real model fails: ONNX Runtime Mobile on generic ARM (Termux),
-comparative quantization-tolerance study MobileNetV4 vs ViT-Tiny vs Vision-RWKV.
+1. snpe-onnx-to-dlc output flag is -o, NOT --dlc.
+2. ONNX ir_version 14 vs checker v10 "simplification failed / model invalid" warnings are benign; conversion still succeeds. Do not chase them.
+3. Avoid the qnn-model-lib-generator route (needs *.cpp extension and ndk-build). Context binaries / SNPE containers are the deploy paths.
+4. SoC-correct HTP compilation requires --backend_extensions_lib_path libQnnHtpNetRunExtensions.so (4a).
+5. qnn-net-run inputs are raw binary, not text (4c).
+6. Context binary gets renamed with .SM8845.bin suffix (4a).
+7. HTP stub/skel must be v81 for SM8845.
+8. Device env vars LD_LIBRARY_PATH + ADSP_LIBRARY_PATH are mandatory (4a/4b).
+9. snpe-net-run input_list: absolute paths, no header (4b).
+10. SDK python wrappers need SNPE_ROOT + PYTHONPATH (section 3).
+11. Quantized graphs crash the cDSP on the QNN context-binary route; use snpe-net-run --use_dsp (4b). Settled: SNPE IS the deliverable path for quantized models.
+12. Check DLC input dims with qairt-dlc-info before device runs (NHWC transposition of CumSum-graph I/O).
+13. HTP fp16 exp(-inf) returns e^-1 (0.3679), not 0. Never feed -1e38/-inf sentinels into exp on this target. Pad with a finite sentinel: PAD_VALUE = -30 (underflows to exact 0).
+14. Never do date +%s%N arithmetic inside adb shell (bogus values). Time on the host around the adb call.
+15. Graph name inheritance: quantized DLCs print the source model's graph name (4c).
 
-## Planned monorepo layout (project-sahayak-vision)
+Further toolchain findings (docs/14 section 5): the DLC deserializer breaks on zero-extent tensors (fixed by removing 24 no-op ScatterNDs, bit-exact); FP16 mixed precision is unbuildable in this SDK; snpe-dlc-quantize wrapper and snpe-dlc-info are broken in 2.51; "Cache binary copied" lines print even after failed compiles.
 
-1_mlee_quantization/ (export_onnx.py, mixed_precision_ptq.py, custom_data_reader.py) ·
-2_qnn_hardware_deployment/ (generate_raw_tensors.py, compile + adb scripts) ·
-3_sop_physics_engine/ (HOFAR) · 4_android_commercial_ui/ (future).
+## 6. Verification discipline (non-negotiable)
 
-## References
+- After every compile/conversion: grep -i error in the full log, even when exit code is 0.
+- qairt-dlc-info before every device run; verify input dims and quantization encodings.
+- Accuracy truth for quantized models comes from DEVICE outputs only, never host emulation (host CPU executes dequantized floats).
+- Bit-exact gate (10-input cosine >= 0.99999) on every graph surgery.
+- Timing measured host-side around adb calls.
+- Every reported number traces to docs/14 (or docs/10 verbatim). Never invent figures.
 
-- Vision-RWKV: arXiv:2403.02308 (ICLR 2025 Spotlight) · RWKVQuant: arXiv:2505.03803 · HOFAR: arXiv:2503.08032
-- Notion hub: https://jagged-decade-07f.notion.site/The-AI-Video-Detection-System-for-Edge-Devices-3dd11e6756b3801a9110f8e95433b9c6
+## 7. Git and writing rules
+
+- Never commit to main. One task per commit; conventional messages (feat:/fix:/docs:/bench:).
+- Never rewrite pushed history; push with explicit remote branch names (git push -u origin <branch>:<branch>).
+- NEVER commit SDK files, *.dlc, *.onnx, *_htp.bin, ctx/, raw input/output artifacts, or environment changes.
+- Plain Unicode math. No em dashes in new files, comments, or commit messages.
+
+## 8. Quantization methodology (mixed-precision PTQ)
+
+- Naive uniform INT8 collapses the WKV recurrent state: rounding errors compound through the a/b/c/d accumulators, and exp(-w) values (0.05 to 0.98) vs exp(k) cannot both fit INT8 dynamic range. Collapse severity depends on graph formulation (0.283 unrolled, 0.063 cumsum).
+- Cure: INT8 weights, INT16 activations on the recurrent dataflow, calibrated on real ImageNet-1k val frames (build_real_frames.py). Precision allocation, not INT8-avoidance.
+- Exclusion lists are evidence-driven (sqnr_profile.py) before freezing.
+- Prior art: RWKVQuant (arXiv:2505.03803) documents standard-PTQ failure on the RWKV family.
+
+## 9. Work queue
+
+1. Nov 20 submission (FIRM): report (report/report-draft.md, then the Nalanda template with member roles), A3 poster (poster/poster.tex, print deadline Nov 18), Pareto plot (scripts/pareto_plot.py -> figs/pareto.png), phone demo (Aditya).
+2. Semester 2, in order (docs/14 section 7, docs/15): Tier-2 Q-shift fusion (target < 25 ms); Tier-3 fused WKV custom HTP op if needed; revisit 16-bit runtime flavors on a newer QAIRT; HOFAR physics head and rPPG physiology head on the validated feature pipeline.
+
+## 10. Task report format (goes to Vibe for review)
+
+1. Exact commands that mattered.
+2. Files changed + one-line diff summary.
+3. Gate results with NUMBERS (ms, cosine, op count, bytes), never adjectives.
+4. Console excerpts of any error hit + the fix applied.
+5. One paragraph: what the result means + recommended next step.
