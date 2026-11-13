@@ -210,7 +210,7 @@ SNPE "FP32" row, executed as one prepared graph instead of op by op [d18].
   runtime (SNPE TOTAL_INFERENCE_TIME; QNN per-execute NetRun time).
 - **Top-1:** ImageNet top-1 of the device features through the pretrained classifier head the
   export stripped (global average pooling, then the 1000-way linear layer).
-- **Memory:** size of the deployed DLC container.
+- **Memory:** size of the deployed DLC container (or QNN context binary).
 
 ## 4. Results and Discussion
 
