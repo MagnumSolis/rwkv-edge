@@ -12,8 +12,11 @@ NPU of a OnePlus 15R (Snapdragon 8 Gen 5, SM8845), measured headless over ADB.
 | Mixed INT16 activations / INT8 weights cosine vs FP32 | **0.9968** (gate ≥ 0.98) |
 | Model size | **7.78 MB** vs 52.4 MB FP32 (−85%) |
 | Latency, FP32 cumsum graph, SNPE runtime | 64.5 ms/frame (8.1× faster than the 521.0 ms unrolled graph) |
+| Latency, same graph as a QNN fp16 context binary | **26.7 ms/frame**, outputs byte-identical to SNPE (target 25 ms) |
+| ImageNet top-1 on the device (FP32, mixed, QNN) | 33/50 each, same class as host FP32 on 50/50 frames |
 
-Full table and findings: [docs/14-final-results.md](docs/14-final-results.md).
+Full table and findings: [docs/14-final-results.md](docs/14-final-results.md); the Nov 14 QNN
+runtime test: [docs/18-qnn-fp16-device-results.md](docs/18-qnn-fp16-device-results.md).
 Submission material: [poster/poster.tex](poster/poster.tex),
 [report/report-draft.md](report/report-draft.md), figures in [figs/](figs/).
 
@@ -24,7 +27,7 @@ Submission material: [poster/poster.tex](poster/poster.tex),
 | `1_mlee_quantization/` | ONNX export (`export_onnx.py`), pure-torch and cumsum Bi-WKV (`bi_wkv_torch.py`, `bi_wkv_cumsum.py`), graph rewrites, SQNR profiling, synthetic toolchain gates |
 | `2_qnn_hardware_deployment/` | real-frame builder, golden-pipeline compile (`compile_and_deploy.sh`), QNN fp16 context binary (`compile_qnn_fp16.sh`) |
 | `scripts/` | phone demo + evaluation (`demo_device.sh`), scoring (`eval_outputs.py`, `latency_stats.py`), figures (`pareto_plot.py`, `method_figs.py`) |
-| `docs/` | engineering record 01-16; start with 14 (results), 12 (explainer), 13 (decisions) |
+| `docs/` | engineering record 01-16 (submitted, frozen) and 18 (QNN runtime test); start with 14, 12, 13 |
 | `poster/`, `report/`, `figs/` | MLEE submission material |
 
 Model binaries (`*.onnx`, `*.dlc`, `*.bin`), the Qualcomm SDK and the ImageNet frames are not

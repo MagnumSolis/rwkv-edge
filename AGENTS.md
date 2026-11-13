@@ -27,9 +27,9 @@ Gates: cosine >= 0.98 PASS (0.9968); memory ~75% EXCEEDED (-85%, 7.78 MB vs 52.4
 - Quantized is 1.8x SLOWER than FP32 on QAIRT 2.51 (no native 16-bit HTP flavor; 16-bit activations route through the 8-bit-flavor path). FP32 = speed-optimal profile; mixed INT16/INT8 = memory-optimal profile. Quantization owns the memory deliverable, NOT latency.
 - The SNPE route (snpe-net-run --use_dsp) is the deliverable runtime path.
 
-Current phase: Nov 20 submission packaging (report, A3 poster, figures; PR #10 merged). Approved exception (Nov 13): runtime-only QNN fp16 context-binary test of the unchanged cumsum graph (2_qnn_hardware_deployment/compile_qnn_fp16.sh, scripts/demo_device.sh), motivated by the AI Hub 4.76 ms result (doc 17 on branch lakshit/aihub-cloud-track). No graph changes. Semester-2 fusion work (Tier-2 Q-shift fusion, Tier-3 fused WKV op) starts after submission; every new decision becomes a numbered entry in doc 13 (currently #1 to #7).
+Current phase: Nov 20 submission packaging (report, A3 poster, figures; PR #10 merged). Approved exception (Nov 13): runtime-only QNN fp16 context-binary test of the unchanged cumsum graph (2_qnn_hardware_deployment/compile_qnn_fp16.sh, scripts/demo_device.sh), motivated by the AI Hub 4.76 ms result (doc 17 on branch lakshit/aihub-cloud-track). No graph changes. Result (Nov 14, docs/18): 26.66 ms mean (25.22 ms in a second run), outputs byte-identical to SNPE FP32 on 50/50 frames, cosine 0.999995, device top-1 33/50 for all three variants; proposed decision #8 (QNN fp16 = speed profile) is in doc 18 section 7 because doc 13 is frozen. Semester-2 fusion work (Tier-2 Q-shift fusion, Tier-3 fused WKV op) starts after submission; every new decision becomes a numbered entry in doc 13 (currently #1 to #7).
 
-Key docs: 14 (final results), 12 (explainer), 13 (decision index), 10 (device log), 15 (S2 roadmap), 16 (teammate handoff). Docs 01-16 are the submitted record: do not modify or delete them.
+Key docs: 14 (final results), 18 (QNN fp16 runtime test), 12 (explainer), 13 (decision index), 10 (device log), 15 (S2 roadmap), 16 (teammate handoff). Docs 01-16 are the submitted record: do not modify or delete them.
 
 ## 3. Environment
 
