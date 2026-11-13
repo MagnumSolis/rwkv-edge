@@ -3,10 +3,9 @@
 
 SNPE variants: per-frame TOTAL_INFERENCE_TIME rows of the snpe-diagview CSV
 (<variant>_diag.csv), the metric behind every S1 latency in docs/10 and 14.
-QNN variants: "NetRun" execute times from qnn-profile-viewer output
-(<variant>_profile.csv / .txt). The viewer's layout varies across SDK
-versions, so every matching value is collected and the raw source is named;
-check it by eye the first time.
+QNN variants: per-frame EXECUTE rows timed by NETRUN in the qnn-profile-viewer
+CSV (<variant>_profile.csv), checked against the viewer's average/min/max
+summary on the first device run (Nov 14, 2026).
 Stats are given over all frames (the S1 convention for the mean) and
 excluding the first frame (warm-up). Every variant also gets host wall clock / frames (includes model load and
 per-frame file I/O, so it is an upper bound, not a latency).
@@ -39,21 +38,18 @@ def snpe(diag_csv):
 
 
 def qnn(folder, variant):
+    """Per-frame EXECUTE rows timed by NETRUN in the qnn-profile-viewer CSV
+    (columns: timestamp, event, time, unit, source, level, identifier). The
+    .txt summary only has average/min/max, so it is not parsed for frames."""
+    src = folder / f"{variant}_profile.csv"
     vals = []
-    for src in (folder / f"{variant}_profile.csv", folder / f"{variant}_profile.txt"):
-        if not src.exists():
-            continue
-        text = src.read_text(errors="ignore")
-        # Per-execute rows look like "...NetRun...,<value>,us" or "NetRun: <value> us".
-        for line in text.splitlines():
-            if "netrun" not in line.lower() or "init" in line.lower():
-                continue
-            m = re.search(r"NetRun[^0-9]*?([0-9]+(?:\.[0-9]+)?)\s*,?\s*us", line, re.I)
-            if m:
-                vals.append(float(m.group(1)) / 1000.0)
-        if vals:
-            return vals, src.name
-    return vals, None
+    if src.exists():
+        with open(src, newline="") as f:
+            for row in csv.reader(f):
+                if (len(row) >= 5 and row[1] == "EXECUTE" and row[3].upper() == "US"
+                        and row[4] == "NETRUN"):
+                    vals.append(int(row[2]) / 1000.0)
+    return vals, (src.name if vals else None)
 
 
 def main():

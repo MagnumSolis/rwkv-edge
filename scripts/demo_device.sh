@@ -95,9 +95,11 @@ run_snpe(){ # $1 variant  $2 dlc basename
     | tee "$LOG/$1_wall.txt"
   adb shell "tail -n 3 $DEV/out_$1.log"
   adb pull "$DEV/out_$1" "$LOG/$1" >/dev/null && adb pull "$DEV/out_$1.log" "$LOG/" >/dev/null
-  if [ -f "$LOG/$1/SNPEDiag.log" ]; then
+  # 2.51 writes SNPEDiag_0.log (older SDKs: SNPEDiag.log).
+  local diag; diag=$(ls "$LOG/$1"/SNPEDiag*.log 2>/dev/null | head -1)
+  if [ -n "$diag" ]; then
     conda run -n qnn "$QAIRT_SDK_ROOT/bin/x86_64-linux-clang/snpe-diagview" \
-      --input_log "$LOG/$1/SNPEDiag.log" --output "$LOG/$1_diag.csv" >/dev/null 2>&1
+      --input_log "$diag" --output "$LOG/$1_diag.csv" > "$LOG/$1_diagview.txt" 2>&1
   fi
 }
 
