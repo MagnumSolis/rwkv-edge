@@ -27,7 +27,7 @@ Gates: cosine >= 0.98 PASS (0.9968); memory ~75% EXCEEDED (-85%, 7.78 MB vs 52.4
 - Quantized is 1.8x SLOWER than FP32 on QAIRT 2.51 (no native 16-bit HTP flavor; 16-bit activations route through the 8-bit-flavor path). FP32 = speed-optimal profile; mixed INT16/INT8 = memory-optimal profile. Quantization owns the memory deliverable, NOT latency.
 - The SNPE route (snpe-net-run --use_dsp) is the deliverable runtime path.
 
-Current phase: Nov 20 submission packaging (report, A3 poster, Pareto plot) on branch docs/mlee-submission. No model, QNN, or device work in this sprint. Semester-2 fusion work (Tier-2 Q-shift fusion, Tier-3 fused WKV op) starts after submission; every new decision becomes a numbered entry in doc 13 (currently #1 to #7).
+Current phase: Nov 20 submission packaging (report, A3 poster, figures; PR #10 merged). Approved exception (Nov 13): runtime-only QNN fp16 context-binary test of the unchanged cumsum graph (2_qnn_hardware_deployment/compile_qnn_fp16.sh, scripts/demo_device.sh), motivated by the AI Hub 4.76 ms result (doc 17 on branch lakshit/aihub-cloud-track). No graph changes. Semester-2 fusion work (Tier-2 Q-shift fusion, Tier-3 fused WKV op) starts after submission; every new decision becomes a numbered entry in doc 13 (currently #1 to #7).
 
 Key docs: 14 (final results), 12 (explainer), 13 (decision index), 10 (device log), 15 (S2 roadmap), 16 (teammate handoff). Docs 01-16 are the submitted record: do not modify or delete them.
 
@@ -134,8 +134,8 @@ Further toolchain findings (docs/14 section 5): the DLC deserializer breaks on z
 ## 8. Quantization methodology (mixed-precision PTQ)
 
 - Naive uniform INT8 collapses the WKV recurrent state: rounding errors compound through the a/b/c/d accumulators, and exp(-w) values (0.05 to 0.98) vs exp(k) cannot both fit INT8 dynamic range. Collapse severity depends on graph formulation (0.283 unrolled, 0.063 cumsum).
-- Cure: INT8 weights, INT16 activations on the recurrent dataflow, calibrated on real ImageNet-1k val frames (build_real_frames.py). Precision allocation, not INT8-avoidance.
-- Exclusion lists are evidence-driven (sqnr_profile.py) before freezing.
+- Cure (final, measured): INT16 for ALL activations (2,376 tensors) + INT8 weights, 32-bit bias, via converter-embedded overrides then qairt-quantizer, calibrated on 200 real ImageNet-1k val frames (build_real_frames.py). Precision allocation, not INT8-avoidance.
+- sqnr_profile.py exists for evidence-driven exclusion lists, but the S1 gate passed without an SQNR widening step (docs/10).
 - Prior art: RWKVQuant (arXiv:2505.03803) documents standard-PTQ failure on the RWKV family.
 
 ## 9. Work queue
