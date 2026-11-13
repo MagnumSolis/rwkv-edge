@@ -5,6 +5,7 @@ Draft for the MLEE report template (MLEE_Project_Report_Template.docx). The sect
 numbering follows the template exactly so the text can be pasted section by section.
 Source of truth for every number: docs/14-final-results.md (section noted inline as
 [d14 §n]). Dispatch arithmetic and protocol details: docs/10-device-results.md [d10].
+The Nov 14 QNN fp16 runtime test and on-device top-1: docs/18-qnn-fp16-device-results.md [d18].
 Placeholders to fill before submission: [TEAM ID], [STUDENT IDS], [COURSE TITLE],
 [DATE], [ROLES]. Delete this comment block when transferring.
 -->
@@ -28,9 +29,10 @@ OnePlus 15R through headless ADB. Naive INT8 collapses the recurrent state (cosi
 vs FP32 of 0.283 on the unrolled graph and 0.063 on the cumsum graph). Keeping all activations
 at 16 bits with INT8 weights restores cosine 0.9968 on the device, above the 0.98 gate, at
 7.78 MB versus the 52.4 MB FP32 baseline (−85%). The cumsum reformulation cut the op count
-from 23,007 to 2,288 and latency from 521.0 ms to 64.5 ms per frame (8.1×). The 16 to 25 ms
-latency target was missed; per-layer profiling shows the residual is per-op dispatch overhead,
-not arithmetic. Precision allocation decides accuracy; op count decides latency.
+from 23,007 to 2,288 and latency from 521.0 ms to 64.5 ms per frame (8.1×). Profiling traced
+the residual to per-op dispatch in the SNPE runtime; running the unchanged graph as one QNN
+context binary gave byte-identical outputs at 26.7 ms (2.4× faster), just above the 25 ms
+target. Precision allocation decides accuracy; op count and dispatch decide latency.
 
 **Keywords:** Vision-RWKV, post-training quantization, mixed precision, Hexagon NPU, edge inference
 
@@ -64,11 +66,11 @@ SM8845) and whose output stays close to the FP32 model, while reducing memory an
 Vision-RWKV recurrence and that 16-bit activation precision restores it; (ii) a graph
 reformulation of the Bi-WKV scan as chunked cumulative sums that reduces op count 10× and
 latency 8.1× with bit-exact output; (iii) a diagnosis that the remaining latency is
-dispatch-bound; (iv) a set of reproducible toolchain findings for QAIRT 2.51 on HTP v81.
+dispatch-bound, confirmed by a whole-graph runtime that cuts it to 26.7 ms; (iv) a set of reproducible toolchain findings for QAIRT 2.51 on HTP v81.
 
 **Report organisation.** Section 2 reviews the RWKV recurrence and why it resists
 quantization. Section 3 describes the export, reformulation, quantization, deployment and
-benchmarking pipeline. Section 4 presents the six measured variants and discusses accuracy,
+benchmarking pipeline. Section 4 presents the seven measured variants and discusses accuracy,
 memory and latency. Section 5 concludes and outlines Semester-2 work.
 
 ## 2. Background
@@ -190,11 +192,13 @@ search was not needed because this configuration passed the gate directly.
 | Benchmark | 50 held-out ImageNet-1k val frames per variant |
 | Host tools | Ubuntu 24.04, PyTorch, ONNX, onnxruntime 1.19.2, Qualcomm QAIRT 2.51 |
 | Device | OnePlus 15R, Snapdragon 8 Gen 5 (SM8845), Hexagon HTP v81, 8 MB VTCM |
-| Runtime | SNPE, `snpe-net-run --use_dsp`, high-performance profile |
+| Runtime | SNPE, `snpe-net-run --use_dsp`, high-performance profile; QNN context binary for one test |
 
 The QNN context-binary route (`qnn-net-run --retrieve_context`) crashed the DSP on every
 quantized graph, even a one-MatMul synthetic, while SNPE ran the same DLCs correctly, so all
-reported rows use SNPE [d14 §5].
+quantized rows use SNPE [d14 §5]. The FP32 cumsum graph does run on that route once compiled
+with fp16 relaxed precision for SM8845 (soc_id 97, 8 MB VTCM): the same fp16 HTP math as the
+SNPE "FP32" row, executed as one prepared graph instead of op by op [d18].
 
 ### 3.5 Evaluation Metrics
 
@@ -203,14 +207,16 @@ reported rows use SNPE [d14 §5].
   of the 192×14×14 feature map, which is what downstream heads consume. Only device outputs
   count: host execution of quantized DLCs runs dequantized floats and overstates accuracy.
 - **Latency:** mean, p50 and p99 inference time per frame over 50 frames, as reported by the
-  SNPE runtime.
+  runtime (SNPE TOTAL_INFERENCE_TIME; QNN per-execute NetRun time).
+- **Top-1:** ImageNet top-1 of the device features through the pretrained classifier head the
+  export stripped (global average pooling, then the 1000-way linear layer).
 - **Memory:** size of the deployed DLC container.
 
 ## 4. Results and Discussion
 
 ### 4.1 Quantitative Results
 
-Table 2 lists all six measured variants [d14 §2]. The baseline is the FP32 unrolled graph.
+Table 2 lists the six S1 variants [d14 §2] and the QNN runtime test [d18]. The baseline is the FP32 unrolled graph.
 
 *Table 2: All variants measured on the Hexagon v81 NPU (50 frames each).*
 
@@ -222,6 +228,11 @@ Table 2 lists all six measured variants [d14 §2]. The baseline is the FP32 unro
 | FP32 | cumsum | 2,288 | 0.999995 (min 0.99998) | 64.5 / 65.4 / 88.3 | 26.0 MB |
 | naive INT8 | cumsum | 2,288 | 0.063 (collapsed) | 56.8 / 59.9 / 81.4 | 7.57 MB |
 | **mixed INT16/INT8** | cumsum | 2,288 | **0.9968 (min 0.9865)** | 118.2 / 118.4 / 150.5 | **7.78 MB** |
+| **FP32 (fp16 math), QNN** | cumsum | 2,288 | **0.999995 (min 0.99998)** | **26.7 / 26.6 / 29.1** | 26.7 MB† |
+
+† QNN context binary rather than a DLC; measured Nov 14 [d18]. All other rows SNPE [d14 §2].
+On-device ImageNet top-1 over the 50 frames: 33/50 for FP32 (SNPE), mixed INT16/INT8 and
+QNN fp16, identical to the host FP32 model, with the same predicted class on 50/50 frames [d18].
 
 *Table 3: Gate scorecard [d14 §7].*
 
@@ -230,7 +241,7 @@ Table 2 lists all six measured variants [d14 §2]. The baseline is the FP32 unro
 | NPU execution (headless ADB) | real silicon | Achieved |
 | Cosine, quantized, on-device | ≥ 0.98 | Pass: 0.9968 |
 | Memory reduction | about 75% | Exceeded: −85% (7.78 MB vs 52.4 MB) |
-| Latency | 16 to 25 ms | Miss: 64.5 ms (cause identified) |
+| Latency | 16 to 25 ms | Near miss: 26.7 ms on QNN (64.5 ms on SNPE; cause confirmed) |
 
 ### 4.2 Qualitative Results and Visualisations
 
@@ -241,9 +252,9 @@ the 0.98 gate; the mixed INT16/INT8 cumsum model passes at 0.9968.*
 
 ![Figure 3](../figs/pareto.png)
 
-*Figure 3: Latency vs DLC size, with cosine labels. No single variant is best on both axes.
-The FP32 cumsum model is the speed-optimal deployment point (64.5 ms, 26.0 MB); the mixed
-INT16/INT8 cumsum model is the memory-optimal point (118.2 ms, 7.78 MB, cosine 0.9968).*
+*Figure 3: Latency vs model size, with cosine labels. No single variant is best on both axes.
+The FP32 cumsum graph on the QNN runtime is the speed-optimal point (26.7 ms, 26.7 MB); the
+mixed INT16/INT8 cumsum model is the memory-optimal point (118.2 ms, 7.78 MB, cosine 0.9968).*
 
 ### 4.3 Discussion
 
@@ -272,15 +283,24 @@ the walk: precision changes moved latency by at most 12%, while cutting ops 10×
 The largest remaining group is the Q-shift Slice/Transpose chains, about 900 ops costing about
 19 ms [d10].
 
+**Confirmation: same arithmetic, different runtime.** To test the diagnosis without touching
+the graph, we compiled the FP32 cumsum graph into a QNN HTP context binary, which the NPU runs
+as one prepared job. Its outputs are byte-identical to the SNPE outputs on all 50 frames, so
+the arithmetic is unchanged, yet latency falls from 62.7 to 26.7 ms in the same session
+(2.35×) [d18]. About 36 ms per frame was runtime overhead, the same order as the 48 ms dispatch
+estimate. The remaining 26.7 ms is almost entirely accelerator time (25.3 ms).
+
 **Strengths.** All numbers are measured on the target silicon with held-out real frames; every
-graph edit is gated bit-exact; the accuracy gate was passed without a per-layer search.
+graph edit is gated bit-exact; the accuracy gate was passed without a per-layer search; the
+latency diagnosis was tested by direct measurement.
 
-**Weaknesses.** The latency target was missed by a factor of about 2.6 (64.5 vs 25 ms). The
-quantized model does not yet help speed on this runtime.
+**Weaknesses.** Latency is 26.7 ms, about 7% above the 25 ms contract (25.2 ms in a second
+run). The quantized model cannot use the faster QNN route on this SDK, so the memory-optimal
+profile stays at about 118 ms.
 
-**Threats to validity.** (a) Cosine to the FP32 feature map measures fidelity, not task
-accuracy; ImageNet top-1 through the stripped classifier head was not measured on the device.
-(b) The unrolled rows used seeded noise inputs and the cumsum rows real frames [d14 §2], so
+**Threats to validity.** (a) Cosine measures feature fidelity; task accuracy was checked
+separately as ImageNet top-1 on only 50 frames (33/50 for every variant), so small accuracy
+differences would not show. (b) The unrolled rows used seeded noise inputs and the cumsum rows real frames [d14 §2], so
 comparisons are like-for-like only within a graph form. (c) Host emulation is unreliable: host
 QNN runs of naive INT8 scored 0.994 because the CPU executes dequantized floats, and
 onnxruntime scored 0.34 with nothing quantized because of QDQ round-trips [d14 §3]; only device
@@ -288,7 +308,9 @@ outputs are reported. (d) Findings are specific to QAIRT 2.51 on HTP v81, includ
 toolchain defects we worked around: silent NHWC transposition of cumsum-graph I/O, fp16
 exp(−inf) returning e^(−1) instead of 0 (masks pad with a finite −30), and unbuildable FP16
 mixed precision [d14 §5]. (e) 50 benchmark frames per variant; the minimum cosine (0.9865) is
-reported alongside the mean.
+reported alongside the mean. (f) SNPE and QNN latencies come from each runtime's own per-frame
+timer, close but not identical instruments; QNN means varied by 1.4 ms between two runs. The
+4.76 ms reported by Qualcomm AI Hub for this graph on a different phone is not reproduced.
 
 ## 5. Conclusion
 
@@ -296,15 +318,19 @@ We quantized Vision-RWKV-Tiny and ran it bare-metal on the Hexagon v81 NPU of a 
 Naive INT8 collapses the WKV recurrence on the device (cosine 0.283 and 0.063); 16-bit
 activations with INT8 weights restore cosine 0.9968, passing the 0.98 gate, and cut the
 deployed size by 85% to 7.78 MB. A chunked-cumsum reformulation of the Bi-WKV scan reduced
-the graph from 23,007 to 2,288 ops and latency from 521.0 to 64.5 ms per frame, but the 16
-to 25 ms target was missed because the graph is dispatch-bound. The broader finding is that
-on HTP-class NPUs precision allocation decides accuracy and op count decides latency.
+the graph from 23,007 to 2,288 ops and latency from 521.0 to 64.5 ms per frame under SNPE.
+Running the same graph as a QNN context binary removed most of the per-op dispatch cost and
+reached 26.7 ms with byte-identical output, just above the 25 ms target. The broader finding
+is that on HTP-class NPUs precision allocation decides accuracy, while op count and dispatch
+decide latency.
 
 **Limitations and future work (Semester 2), in order:**
 
-1. Fold the Q-shift into the scan (Tier-2 fusion), removing about 900 ops; target below 25 ms.
+1. Fold the Q-shift into the scan (Tier-2 fusion), removing about 900 ops, measured on the QNN
+   route, where about 1.7 ms separates us from the 25 ms target.
 2. A fused WKV custom HTP op (Tier-3) if Tier-2 is not enough.
-3. Re-test 16-bit runtime flavors on a newer QAIRT so the quantized model also wins on speed.
+3. Re-test 16-bit runtime flavors on a newer QAIRT so the quantized model can use the QNN
+   route and also win on speed.
 4. Consume the validated feature stream with a trajectory physics head trained with the
    second-order supervision idea of HOFAR [3], and an rPPG physiology head.
 

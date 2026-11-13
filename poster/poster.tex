@@ -6,7 +6,8 @@
 %%  Needs : bits_logo.png, dept_logo.jpg (this folder) and
 %%          ../figs/{pipeline,pareto,cosine}.png (scripts/*.py render them).
 %%  Every number traces to docs/14-final-results.md; the dispatch
-%%  arithmetic (21 us/op, 48 ms, 900 ops, 19 ms) to docs/10, Oct 23 entry.
+%%  arithmetic (21 us/op, 48 ms, 900 ops, 19 ms) to docs/10, Oct 23 entry;
+%%  the QNN row, top-1 and byte-identity to docs/18 (Nov 14 device run).
 %%  Placeholders still to fill: [TEAM ID], [contact email].
 %% =====================================================================
 \documentclass[30pt, a0paper, portrait, margin=0mm, innermargin=15mm,
@@ -151,8 +152,8 @@
   We quantized Vision-RWKV-Tiny, a linear-complexity vision backbone, and ran it bare-metal on
   the Hexagon NPU of a OnePlus 15R. Naive INT8 collapses the recurrent state (cosine
   \MISS{0.063}); keeping every activation at 16 bits with INT8 weights restores it to \PASS{0.9968} at
-  \textbf{7.78 MB (−85\%)}. A cumsum reformulation cut latency \textbf{8.1×} to 64.5 ms; the
-  remainder is per-op dispatch, not compute.
+  \textbf{7.78 MB (−85\%)}. A cumsum reformulation cut latency \textbf{8.1×} to 64.5 ms; one QNN
+  context binary then removed per-op dispatch: \textbf{26.7 ms}.
 }
 
 \block{Introduction and Objectives}{
@@ -187,8 +188,8 @@
     \item \textbf{Reformulate:} the Bi-WKV scan is an exponentially weighted prefix sum, so 196
           sequential steps become chunk-16 cumsums: 23,007 → 2,288 ops, bit-exact.
     \item \textbf{Allocate precision:} INT8 weights, INT16 for all activations, so the recurrent state never passes an 8-bit checkpoint; 200 real calibration frames.
-    \item \textbf{Deploy:} the SNPE-HTP runtime; the QNN context-binary route crashes the DSP on every
-          quantized graph.
+    \item \textbf{Deploy:} quantized DLCs on SNPE-HTP (QNN crashes on them); the FP32 graph
+          also as one QNN fp16 context binary.
   \end{enumerate}
 }
 
@@ -203,7 +204,7 @@
     Benchmark    & 50 held-out val frames, disjoint from calibration \\
     Toolchain    & PyTorch, ONNX opset 18, QAIRT 2.51 \\
     Hardware     & OnePlus 15R, SM8845, Hexagon HTP v81 \\
-    Metrics      & cosine vs FP32, mean ms/frame, DLC size \\
+    Metrics      & cosine vs FP32, ImageNet top-1, mean ms/frame, size \\
     \bottomrule
   \end{tabular}
   \end{center}
@@ -213,7 +214,8 @@
   \begin{itemize}
     \item \textbf{Restaurant view of latency:} the kitchen (HTP vector units) is fast and the waiter is
           slow. Each op is one trip at ≈21 µs; 2,288 trips ≈ 48 ms of the 64.5 ms.
-    \item Cheaper ingredients do not shorten the walk: precision buys ≤ 12\%; 10× fewer ops bought 8.1×.
+    \item Cheaper ingredients do not shorten the walk: precision ≤ 12\%, 10× fewer ops 8.1×.
+    \item \textbf{Proof:} hand over the whole order at once (QNN): same bits, 62.7 → 26.7 ms.
     \item \textbf{Limitation:} quantized is 1.8× slower than FP32 (no 16-bit HTP runtime flavor), so
           quantization delivers memory, not speed, on this SDK.
   \end{itemize}
@@ -234,22 +236,25 @@
     FP32             & cumsum   & 0.999995      & \textbf{64.5} & 26.0 \\
     naive INT8       & cumsum   & \MISS{0.063}  & 56.8  & 7.57 \\
     \textbf{mixed INT16/INT8} & cumsum & \PASS{0.9968} & 118.2 & \textbf{7.78} \\
+    \midrule
+    \textbf{FP32 on QNN}$^\dagger$   & cumsum   & 0.999995      & \textbf{26.7} & 26.7 \\
     \bottomrule
   \end{tabular}
   \end{center}
-  \figcap{Table 1: All six variants measured on the NPU. *Invalid (8-bit flavor).}
+  \figcap{Table 1: All variants measured on the NPU. *Invalid (8-bit flavor). $^\dagger$QNN context binary (fp16 math); others SNPE.
+  Device top-1: 33/50 for FP32, mixed and QNN, same class as FP32 on 50/50.}
 
   \figslot{\figdir cosine.png}{0.97\linewidth}{15cm}{cosine.png missing: run scripts/method\_figs.py}
   \figcap{Figure 2: Precision allocation, not INT8 avoidance, keeps the recurrence intact.}
 
   \figslot{\figdir pareto.png}{0.97\linewidth}{21cm}{pareto.png missing: run scripts/pareto\_plot.py}
-  \figcap{Figure 3: Two deployment points: FP32 cumsum is speed-optimal, mixed INT16/INT8 is memory-optimal.}
+  \figcap{Figure 3: Two deployment points: FP32 cumsum on QNN is speed-optimal, mixed INT16/INT8 is memory-optimal.}
 }
 
 \block{Conclusion and Future Work}{
   \begin{itemize}
-    \item Cosine \PASS{0.9968 (≥ 0.98)} and memory \PASS{−85\%} passed; latency \MISS{64.5 ms} missed with a proven cause.
-    \item Q-shift chains (≈900 ops, ≈19 ms) are the next fusion target, aiming below 25 ms.
+    \item Cosine \PASS{0.9968 (≥ 0.98)} and memory \PASS{−85\%} passed; latency \MISS{26.7 ms} is a near miss (target 25 ms), cause measured.
+    \item Q-shift chains (≈900 ops) are the next fusion target on the QNN route, ≈1.7 ms from 25 ms.
     \item \textbf{Future work:} Q-shift and WKV fusion; a trajectory head trained with HOFAR's
           second-order supervision [3].
   \end{itemize}
