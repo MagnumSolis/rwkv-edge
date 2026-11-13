@@ -27,7 +27,7 @@ Submission material: [poster/poster.tex](poster/poster.tex),
 | `1_mlee_quantization/` | ONNX export (`export_onnx.py`), pure-torch and cumsum Bi-WKV (`bi_wkv_torch.py`, `bi_wkv_cumsum.py`), graph rewrites, SQNR profiling, synthetic toolchain gates |
 | `2_qnn_hardware_deployment/` | real-frame builder, golden-pipeline compile (`compile_and_deploy.sh`), QNN fp16 context binary (`compile_qnn_fp16.sh`) |
 | `scripts/` | phone demo + evaluation (`demo_device.sh`), scoring (`eval_outputs.py`, `latency_stats.py`), figures (`pareto_plot.py`, `method_figs.py`) |
-| `docs/` | engineering record 01-16 (submitted, frozen) and 18 (QNN runtime test); start with 14, 12, 13 |
+| `docs/` | engineering record 01-16 (submitted, frozen), 18 (QNN runtime test), 19 (handoff, Nov 14); start with 14, 12, 13 |
 | `poster/`, `report/`, `figs/` | MLEE submission material |
 
 Model binaries (`*.onnx`, `*.dlc`, `*.bin`), the Qualcomm SDK and the ImageNet frames are not
