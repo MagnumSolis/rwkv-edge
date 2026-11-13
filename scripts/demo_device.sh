@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Vision-RWKV-Tiny on the OnePlus 15R Hexagon v81 NPU: demo + evaluation run.
+# Vision-RWKV-Tiny on the OnePlus 15R Hexagon v81 NPU (or a Galaxy S23, v73): demo + evaluation run.
 #
 # Runs the same 50 held-out ImageNet-val frames through three deployments and
 # pulls EVERY output tensor back to the host for scoring:
@@ -24,6 +24,12 @@
 #
 # Usage:   bash scripts/demo_device.sh            # all three variants
 #          ONLY="fp16_qnn" bash scripts/demo_device.sh
+#          ANDROID_SERIAL=<serial> bash scripts/demo_device.sh   # two phones on USB
+# Phones:  the SoC is read from the device (ro.soc.model) and picks the
+#          matching HTP stub/skel and QNN context binary:
+#            SM8845  OnePlus 15R, Hexagon v81 (the project target)
+#            SM8550  Galaxy S23, Snapdragon 8 Gen 2, Hexagon v73 (second phone;
+#                    compile first: SOC=SM8550 bash 2_qnn_hardware_deployment/compile_qnn_fp16.sh)
 # Needs:   phone on USB with debugging allowed (adb devices shows "device"),
 #          conda envs `qnn` and `torch` on the host, artifacts listed below.
 # ============================================================================
@@ -33,7 +39,6 @@ QAIRT_SDK_ROOT="${QAIRT_SDK_ROOT:-$HOME/qnn/qairt/2.51.0.260929}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 FP32_DLC="${FP32_DLC:-$HOME/qnn/vrwkv_cumsum_fp32.dlc}"
 MIXED_DLC="${MIXED_DLC:-$HOME/qnn/cumsum_ptq/vrwkv_cumsum_all_int16.dlc}"
-QNN_CTX="${QNN_CTX:-$HOME/qnn/qnn_route/ctx/vrwkv_cumsum_fp16_htp.SM8845.bin}"
 BENCH_NCHW="${BENCH_NCHW:-$HOME/qnn/real_bench}"        # .npy + manifest (host scoring)
 BENCH_NHWC="${BENCH_NHWC:-$HOME/qnn/real_bench_nhwc}"   # raw NHWC .bin (device input)
 REF_ONNX="${REF_ONNX:-$HOME/qnn/vrwkv_tiny_cumsum_static.onnx}"
@@ -52,7 +57,17 @@ say "0. PREFLIGHT"
 adb get-state >/dev/null 2>&1 || die "no device: plug in the phone, allow USB debugging, check 'adb devices'"
 adb devices -l
 adb shell getprop ro.product.model
-adb shell getprop ro.soc.model
+SOC="$(adb shell getprop ro.soc.model | tr -d '\r')"
+echo "SoC: $SOC"
+case "$SOC" in
+  SM8845) HV=V81; HDIR=hexagon-v81
+          QNN_CTX="${QNN_CTX:-$HOME/qnn/qnn_route/ctx/vrwkv_cumsum_fp16_htp.SM8845.bin}" ;;
+  SM8550) HV=V73; HDIR=hexagon-v73
+          QNN_CTX="${QNN_CTX:-$HOME/qnn/qnn_route/SM8550/ctx/vrwkv_cumsum_fp16_htp.SM8550.bin}" ;;
+  *) die "unsupported SoC '$SOC' (known: SM8845, SM8550)" ;;
+esac
+printf 'model=%s\nsoc=%s\nhtp=%s\nqnn_ctx=%s\n' "$(adb shell getprop ro.product.model | tr -d '\r')" \
+  "$SOC" "$HV" "$QNN_CTX" > "$LOG/device.txt"
 for f in "$FP32_DLC" "$MIXED_DLC" "$QNN_CTX" "$REF_ONNX" "$CKPT" "$BENCH_NCHW/manifest.json"; do
   [ -f "$f" ] || die "missing artifact: $f"
 done
@@ -63,11 +78,11 @@ echo "frames: ${#FRAMES[@]} (NHWC raw float32, 602,112 B each)"
 ### 1. runtime + artifacts to the phone ######################################
 say "1. PUSH RUNTIME (adb push --sync skips unchanged files)"
 adb shell mkdir -p "$DEV/frames"
-A="$QAIRT_SDK_ROOT/lib/aarch64-android"; H="$QAIRT_SDK_ROOT/lib/hexagon-v81/unsigned"
+A="$QAIRT_SDK_ROOT/lib/aarch64-android"; H="$QAIRT_SDK_ROOT/lib/$HDIR/unsigned"
 for f in "$QAIRT_SDK_ROOT/bin/aarch64-android/snpe-net-run" "$QAIRT_SDK_ROOT/bin/aarch64-android/qnn-net-run" \
-         "$A/libSNPE.so" "$A/libSnpeHtpPrepare.so" "$A/libSnpeHtpV81Stub.so" \
-         "$A/libQnnHtp.so" "$A/libQnnHtpV81Stub.so" "$A/libQnnSystem.so" "$A/libQnnHtpPrepare.so" \
-         "$H/libSnpeHtpV81Skel.so" "$H/libQnnHtpV81Skel.so" "$H/libQnnHtpV81.so" \
+         "$A/libSNPE.so" "$A/libSnpeHtpPrepare.so" "$A/libSnpeHtp${HV}Stub.so" \
+         "$A/libQnnHtp.so" "$A/libQnnHtp${HV}Stub.so" "$A/libQnnSystem.so" "$A/libQnnHtpPrepare.so" \
+         "$H/libSnpeHtp${HV}Skel.so" "$H/libQnnHtp${HV}Skel.so" "$H/libQnnHtp${HV}.so" \
          "$FP32_DLC" "$MIXED_DLC" "$QNN_CTX"; do
   adb push --sync "$f" "$DEV/" >/dev/null || die "push failed: $f"
 done

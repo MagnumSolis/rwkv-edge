@@ -78,6 +78,11 @@ onnxsim 0.8.1). Environment details and the 15-item pitfall catalog: [AGENTS.md]
 
        bash scripts/demo_device.sh
 
+   The script reads the phone's SoC and also supports a Galaxy S23 (SM8550, Hexagon v73) as a
+   second device: compile its binary first with
+   `SOC=SM8550 bash 2_qnn_hardware_deployment/compile_qnn_fp16.sh`, and with two phones on USB
+   pick one with `ANDROID_SERIAL=<serial>` (from `adb devices`).
+
 7. **Figures**:
 
        python scripts/pareto_plot.py && python scripts/method_figs.py
