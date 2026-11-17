@@ -31,7 +31,7 @@
       "model": "esrgan", "route": "snpe",
       "file": "esrgan_x4_128.dlc", "bytes": 67748288,
       "sha256": "f7de2a949848b768fb420540d607c80e97970346d087e181147d8f87aedaf4cc",
-      "source": "AI Hub compile job jpr7xnneg (qnn_dlc, QAIRT 2.51.0.260929181845), downloaded by aihub_validate.py on 2026-11-17; sha computed locally. NEVER run on the 15R yet (first run = phone-hour smoke test).",
+      "source": "AI Hub compile job jpr7xnneg (qnn_dlc, QAIRT 2.51.0.260929181845), downloaded by aihub_validate.py on 2026-11-17; also in private release edge-demo-esrgan-aihub-dlc-2026-11-17 (SHA256SUMS_esrgan_aihub_dlc.txt) for machines without the P2 output. NEVER run on the 15R yet (first run = phone-hour smoke test).",
       "graph_name": "graph_1m0v8uea",
       "input": {"name": "lr", "shape": [1, 3, 128, 128], "layout": "NCHW", "dtype": "float32", "bytes": 196608,
                 "source": "AI Hub compiled input_spec (summary.json compiled_io); to be confirmed on-device by the output file size"},

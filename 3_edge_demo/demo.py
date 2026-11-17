@@ -33,6 +33,7 @@ import preprocess as P  # noqa: E402
 from count_macs import count  # noqa: E402
 from eval_outputs import load_head  # noqa: E402
 from host_engine import HostEngine  # noqa: E402
+from phone_engine import detect_host_os  # noqa: E402
 
 CKPT = Path("~/rwkv-work/ckpt/vrwkv_t_in1k_224.pth").expanduser()
 LABELS = (HERE / "common" / "imagenet_classes.txt").read_text().splitlines()
@@ -190,13 +191,18 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--models", default="vrwkv,esrgan")
     ap.add_argument("--route", choices=["auto", "qnn", "snpe"], default="auto")
-    ap.add_argument("--repeats", type=int, default=20)
+    ap.add_argument("--repeats", type=int, default=20, help="phone repeats R (and host repeats by default)")
+    ap.add_argument("--host-repeats", type=int, default=None, help="host reference repeats (default = --repeats)")
+    ap.add_argument("--host-os", choices=["auto", "wsl", "native"], default="auto",
+                    help="auto: wsl if /proc/version mentions microsoft, else native")
     ap.add_argument("--open", action="store_true")
     ap.add_argument("--out", type=Path, default=Path("~/rwkv-work/demo_out").expanduser())
     ap.add_argument("--adb", default=None)
     ap.add_argument("--no-sha", action="store_true", help="skip asset sha256 check (phone)")
     args = ap.parse_args()
     models = [m.strip() for m in args.models.split(",") if m.strip()]
+    host_os = detect_host_os() if args.host_os == "auto" else args.host_os
+    host_reps = args.host_repeats or args.repeats
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     out = args.out / ts
     out.mkdir(parents=True, exist_ok=True)
@@ -222,12 +228,12 @@ def main():
     hinfo = host.info()
     w, b = load_head(CKPT)
     R = {"run": {"timestamp": ts, "engine": args.engine, "dry_run": args.dry_run, "image": str(args.image),
-                 "image_size": list(img.size), "models": models, "route": args.route, "repeats": args.repeats,
+                 "image_size": list(img.size), "models": models, "route": args.route, "repeats": args.repeats, "host_repeats": host_reps, "host_os": host_os,
                  "host_cpu": f"{hinfo['cpu']}, {hinfo['logical_cpus']} logical CPUs, onnxruntime {hinfo['onnxruntime']}",
                  "host_cpu_threads": hinfo["logical_cpus"], "device_line": "host only (no phone)", "qairt": QAIRT},
          "vrwkv": {}, "esrgan": {}, "phone_status": "host", "sources": {}}
     if "vrwkv" in models:
-        feats, ms = host.run("vrwkv", xs["vrwkv"], repeats=args.repeats)
+        feats, ms = host.run("vrwkv", xs["vrwkv"], repeats=host_reps)
         R["vrwkv"]["host"] = {**stats(ms), "top5": top5(feats, w, b)}
         R["vrwkv"]["host_feats_shape"] = list(feats.shape)
         log(f"[host vrwkv] median {np.median(ms):.1f} ms; top-1 {R['vrwkv']['host']['top5'][0]['label']} "
@@ -235,7 +241,7 @@ def main():
     if "esrgan" in models:
         import onnx
         macs = count(onnx.load(str(host.paths["esrgan"])))[0]
-        sr, ms = host.run("esrgan", xs["esrgan"], repeats=args.repeats)
+        sr, ms = host.run("esrgan", xs["esrgan"], repeats=host_reps)
         R["esrgan"]["macs"], R["esrgan"]["gmac_per_frame"] = int(macs), macs / 1e9
         R["esrgan"]["host"] = {**stats(ms), "gmac_per_s": macs / 1e9 / (np.median(ms) / 1000)}
         pics["esrgan_host"] = P.nchw01_to_image(sr)
@@ -245,7 +251,8 @@ def main():
     # 3. phone
     if args.engine == "phone":
         from phone_engine import MissingAsset, PhoneEngine, PhoneError
-        eng = PhoneEngine(adb=args.adb, dry_run=args.dry_run, tag=ts, log=log)
+        eng = PhoneEngine(adb=args.adb, dry_run=args.dry_run, tag=ts, log=log, host_os=host_os,
+                          stage_dir=None if host_os == "wsl" else out / "phone")
         R["run"]["adb"] = eng.adb_w
         R["run"]["stage"] = str(eng.stage)
         try:
@@ -307,7 +314,11 @@ def main():
     (out / "index.html").write_text(render(R, imgs), encoding="utf-8")
     (out / "results.json").write_text(json.dumps(R, indent=2, default=str))
     log(f"[page] {out / 'index.html'}")
-    if args.open:
+    if args.open and host_os == "native":
+        subprocess.Popen(["xdg-open", str(out / "index.html")], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        log(f"[open] xdg-open {out / 'index.html'}")
+    elif args.open:
         # copy the page to C: so explorer.exe gets a plain Windows path (not a \\wsl.localhost UNC)
         pages = Path("/mnt/c/rwkv-demo-stage/pages"); pages.mkdir(parents=True, exist_ok=True)
         page_c = pages / f"demo_{ts}.html"

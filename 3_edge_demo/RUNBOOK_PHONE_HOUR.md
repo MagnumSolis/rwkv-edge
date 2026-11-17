@@ -1,5 +1,8 @@
 # Runbook: the one-hour phone session (OnePlus 15R, SM8845)
 
+> 2026-11-17: the phone hour runs REMOTELY on Aditya's native-Ubuntu laptop. Use
+> `3_edge_demo/ADITYA_RUN.md` (copy-paste, native adb). This runbook stays as the WSL version.
+
 > Updated 2026-11-17 by Aditya: read HANDOFF_FROM_ADI.md first. ESRGAN now has a tested SM8845
 > QNN binary (`--route auto` uses it, ~300 ms/frame, PSNR 69 dB); the device dir is
 > `/data/local/tmp/qnn/edge_demo` (Aditya's `/data/local/tmp/qnn/demo` already exists and must stay).
@@ -32,7 +35,7 @@ enforces this (`decode_outputs`); check it by eye too in the pulled folder.
 | 12-22 | **Diagnostic (NOT part of the demo): 15R vs S26 gap, handoff section 4.** Same image, the AI Hub DLC through SNPE | `python 3_edge_demo/demo.py --image ~/rwkv-work/esrgan/images/kodim23_512.png --engine phone --models esrgan --route snpe --repeats 5` | `Result_0/output_0.raw` = 3,145,728 B before scoring; PSNR >= 35 dB. Record the differential per-frame ms for BOTH routes (qnn from the previous row, snpe from this one) in PLAN.md section 7 as "diagnostic". A failure here is informative, not blocking: capture the verbatim error and move on. 10 minutes hard cap. |
 | 22-28 | VRWKV sanity vs doc 18 (5 bench frames) | Run the snippet in section "Snippets" (uses `PhoneEngine.run_model` on `real_bench/frame_000..004.npy`, route qnn, R=5, and compares with the host features saved by gate D1) | cosine >= 0.99998 on each of the 5 frames (doc 18 min 0.999980); per-frame time in the 25 to 30 ms band of doc 18 (differential, R=5) |
 | 28-36 | Full demo take 1 (screen-record) | `python 3_edge_demo/demo.py --image ~/rwkv-work/esrgan/images/kodim23_512.png --engine phone --route auto --repeats 20 --open` | page opens; VRWKV top-1 macaw on both columns; cosine >= 0.9999; ESRGAN PSNR >= 35 dB; all phone cells filled, no "not run" |
-| 36-44 | Full demo take 2 (screen-record), a different image | `python 3_edge_demo/demo.py --image <Lakshit's own photo or kodim19_512.png> --engine phone --route auto --repeats 20 --open` | same criteria; lighthouse -> beacon for kodim19 |
+| 36-44 | Full demo take 2 (screen-record), a different image | `python 3_edge_demo/demo.py --image <Lakshit's own photo or kodim19_512.png> --engine phone --route auto --repeats 20 --open` | same criteria; kodim19 host top-1 = beacon (74.0%, measured 17 Nov) |
 | 44-48 | Pull logs | Already pulled per run under `C:\rwkv-demo-stage\<ts>\pull\<model>\` (runner stdout log, `qnn-profiling-data_0.log` / `execution_metadata.yaml` / `SNPEDiag_0.log`, Result_0). Copy the whole `C:\rwkv-demo-stage` folder to `~/rwkv-work/demo_phone_2026-11-XX/` plus `~/rwkv-work/demo_out/<ts>/` (pages + results.json). | folder sizes > 0; results.json has `phone_status: ok` |
 | 48-52 | Clean up OUR dir only | `$ADB shell "rm -rf /data/local/tmp/qnn/edge_demo"` (never touch `/data/local/tmp/qnn/eval` or anything else) | `$ADB shell "ls /data/local/tmp/qnn"` still lists Aditya's dirs |
 | 52-60 | Hand the phone back; write the numbers into PLAN.md section 7 (job: the per-frame ms, round trip, cosine, PSNR, timing mode and label) | - | every number traced to a results.json |

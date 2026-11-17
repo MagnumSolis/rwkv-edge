@@ -24,6 +24,8 @@ RELEASE = "mlee-s1-artifacts-2026-11-14"
 REPO_GH = "MagnumSolis/rwkv-edge"
 RELEASE2 = "edge-demo-esrgan-sm8845-2026-11-17"   # ESRGAN SM8845 context binary (P4, Aditya)
 RELEASE2_FILES = ["esrgan_x4_128_htp.SM8845.bin", "SHA256SUMS_esrgan_sm8845.txt"]
+RELEASE3 = "edge-demo-esrgan-aihub-dlc-2026-11-17"  # AI Hub ESRGAN DLC (compile jpr7xnneg), SNPE diagnostic
+RELEASE3_FILES = ["esrgan_x4_128.dlc", "SHA256SUMS_esrgan_aihub_dlc.txt"]
 RELEASE_FILES = ["vrwkv_cumsum_fp16_htp.SM8845.bin", "vrwkv_cumsum_fp32.dlc", "SHA256SUMS.txt",
                  "device_eval_runs_2026-11-14.tar.gz", "qnn_compile_config_and_log.tar.gz"]
 
@@ -59,8 +61,17 @@ def main():
                 print(f"[gh] downloading {f} ({RELEASE2})", flush=True)
                 subprocess.run(["gh", "release", "download", RELEASE2, "-R", REPO_GH, "-p", f,
                                 "-D", str(rel)], check=True)
+        # the AI Hub DLC: only where it is not already on this machine (Lakshit's laptop has it
+        # from the P2 run; Aditya's does not)
+        if not (root / "esrgan_x4_128.dlc").exists() and not args.esrgan_dlc.exists():
+            for f in RELEASE3_FILES:
+                if not (rel / f).exists():
+                    print(f"[gh] downloading {f} ({RELEASE3})", flush=True)
+                    subprocess.run(["gh", "release", "download", RELEASE3, "-R", REPO_GH, "-p", f,
+                                    "-D", str(rel)], check=True)
     sums = {}
-    sum_files = [rel / "SHA256SUMS.txt"] + [rel / "SHA256SUMS_esrgan_sm8845.txt"] * (rel / "SHA256SUMS_esrgan_sm8845.txt").exists()
+    sum_files = [rel / n for n in ("SHA256SUMS.txt", "SHA256SUMS_esrgan_sm8845.txt",
+                                   "SHA256SUMS_esrgan_aihub_dlc.txt") if (rel / n).exists()]
     for line in "\n".join(x.read_text() for x in sum_files).splitlines():
         if line.strip():
             h, name = line.split()

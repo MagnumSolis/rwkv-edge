@@ -1,4 +1,8 @@
-"""Phone engine: OnePlus 15R (SM8845, Hexagon v81) over adb.exe from WSL2.
+"""Phone engine: OnePlus 15R (SM8845, Hexagon v81) over adb, from WSL2 or native Linux.
+
+Host OS (auto-detected, --host-os to force): "wsl" if /proc/version mentions microsoft, else
+"native". native = `adb` from PATH (or --adb / $DEMO_ADB), push/pull straight from Linux
+paths, staging inside the run's output dir (no /mnt/c). wsl = the behaviour described below.
 
 Design (3_edge_demo/PLAN.md P3, AGENTS.md 4a/4b/4c, scripts/demo_device.sh):
 - adb.exe is the Windows platform-tools binary; every path given to it is a Windows path
@@ -70,11 +74,30 @@ def wslpath_w(p):
     return subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def find_adb(explicit=None):
-    for c in [explicit, os.environ.get("DEMO_ADB")] + ADB_CANDIDATES:
+NATIVE_ADB_CANDIDATES = ["~/Android/Sdk/platform-tools/adb", "~/platform-tools/adb", "/usr/bin/adb"]
+
+
+def detect_host_os():
+    """'wsl' if the kernel is a WSL kernel, else 'native'."""
+    try:
+        return "wsl" if "microsoft" in Path("/proc/version").read_text().lower() else "native"
+    except OSError:
+        return "native"
+
+
+def find_adb(explicit=None, host_os="wsl", dry_run=False):
+    if host_os == "wsl":
+        tried = [explicit, os.environ.get("DEMO_ADB")] + ADB_CANDIDATES
+    else:
+        tried = [explicit, os.environ.get("DEMO_ADB"), shutil.which("adb")] + \
+                [str(Path(c).expanduser()) for c in NATIVE_ADB_CANDIDATES]
+    for c in tried:
         if c and Path(c).exists():
             return str(c)
-    raise PhoneError(f"adb.exe not found. Tried --adb, $DEMO_ADB, {ADB_CANDIDATES}")
+    if dry_run:  # commands are only printed; keep them concrete
+        return "adb.exe" if host_os == "wsl" else "adb"
+    raise PhoneError(f"adb not found ({host_os}). Tried --adb, $DEMO_ADB"
+                     + (", PATH" if host_os == "native" else "") + f", {[t for t in tried[2:] if t]}")
 
 
 def load_manifest(path=MANIFEST):
@@ -114,14 +137,20 @@ class PhoneEngine:
     name = "phone"
 
     def __init__(self, manifest=None, adb=None, dry_run=False, assume_libdir="/data/local/tmp/qnn/eval",
-                 stage_root="/mnt/c/rwkv-demo-stage", tag=None, log=print):
+                 stage_root=None, tag=None, log=print, host_os="auto", stage_dir=None):
         self.man = manifest or load_manifest()
         self.dry = dry_run
         self.log = log
-        self.adb = find_adb(adb)
-        self.adb_w = wslpath_w(self.adb)
+        self.host_os = detect_host_os() if host_os in (None, "auto") else host_os
+        self.wsl = self.host_os == "wsl"
+        self.adb = find_adb(adb, self.host_os, dry_run)
+        self.adb_name = "adb.exe" if self.wsl else "adb"
+        self.adb_w = self.hp(self.adb) if Path(self.adb).exists() else self.adb
         self.tag = tag or datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.stage = Path(stage_root) / self.tag
+        if stage_root is None:
+            stage_root = ("/mnt/c/rwkv-demo-stage" if self.wsl
+                          else str(Path("~/rwkv-work/demo_out/phone_engine").expanduser()))
+        self.stage = Path(stage_dir) if stage_dir else Path(stage_root) / self.tag
         (self.stage / "pull").mkdir(parents=True, exist_ok=True)
         (self.stage / "doctor").mkdir(exist_ok=True)
         self.dev = self.man["device_dir"]
@@ -132,10 +161,14 @@ class PhoneEngine:
         self.doctor_report = None
 
     # ---- adb plumbing -----------------------------------------------------------------
+    def hp(self, p):
+        """Path as adb sees it: Windows path under WSL (adb.exe), plain Linux path natively."""
+        return wslpath_w(p) if self.wsl else str(p)
+
     def _run(self, args, timeout=600, what=""):
         """Run adb.exe with the given args. In dry-run: print only."""
         cmd = [self.adb] + args
-        shown = "adb.exe " + " ".join(f'"{a}"' if " " in a else a for a in args)
+        shown = f"{self.adb_name} " + " ".join(f'"{a}"' if " " in a else a for a in args)
         self.commands.append({"what": what, "cmd": shown})
         if self.dry:
             self.log(f"  [dry] {shown}")
@@ -152,11 +185,15 @@ class PhoneEngine:
         return self._run(["shell", cmd], timeout=timeout, what=what or "shell")
 
     def push(self, local, device_path, what="push"):
-        return self._run(["push", wslpath_w(local), device_path], what=what)
+        return self._run(["push", self.hp(local), device_path], what=what)
 
     def staged_asset(self, a):
         """Assets live under ~/rwkv-work (a \\wsl.localhost UNC path for Windows adb.exe); copy
         each once into C:\\rwkv-demo-stage\\assets so adb.exe pushes from a plain C: path."""
+        if not self.wsl:  # native adb reads the Linux path directly
+            if Path(a["local"]).stat().st_size != a["bytes"]:
+                raise PhoneError(f"{a['local']}: size != manifest {a['bytes']} B")
+            return Path(a["local"])
         cache = self.stage.parent / "assets"
         cache.mkdir(parents=True, exist_ok=True)
         dst = cache / a["file"]
@@ -168,7 +205,7 @@ class PhoneEngine:
 
     def pull(self, device_path, local_dir, what="pull"):
         Path(local_dir).mkdir(parents=True, exist_ok=True)
-        return self._run(["pull", device_path, wslpath_w(local_dir)], what=what)
+        return self._run(["pull", device_path, self.hp(local_dir)], what=what)
 
     def timed_shell(self, cmd, what):
         """Host wall clock around one adb shell call (pitfall 14). Returns (ms, result)."""
@@ -183,7 +220,7 @@ class PhoneEngine:
 
     # ---- doctor -----------------------------------------------------------------------
     def doctor(self):
-        rep = {"adb": self.adb, "adb_windows": self.adb_w, "dry_run": self.dry}
+        rep = {"adb": self.adb, "adb_windows": self.adb_w, "host_os": self.host_os, "dry_run": self.dry}
         if self.dry:
             rep.update(note="dry run: no device queried; LIBDIR assumed", libdir=self.libdir,
                        device_line="not run (dry run)")
@@ -415,9 +452,9 @@ class PhoneEngine:
     # ---- dry run ------------------------------------------------------------------------
     def dry_report(self, models, route, repeats, xs, verify_sha=True):
         """Validate everything that can be validated without a device."""
-        rep = {"adb": self.adb, "adb_windows": self.adb_w, "stage": str(self.stage),
-               "stage_windows": wslpath_w(self.stage), "libdir_assumed": self.libdir, "models": {}}
-        self.log(f"[dry] adb.exe = {self.adb_w}")
+        rep = {"host_os": self.host_os, "adb": self.adb, "adb_windows": self.adb_w, "stage": str(self.stage),
+               "stage_windows": self.hp(self.stage), "libdir_assumed": self.libdir, "models": {}}
+        self.log(f"[dry] host OS = {self.host_os}; {self.adb_name} = {self.adb_w}")
         self.log(f"[dry] staging = {rep['stage_windows']}  device dir = {self.dev}  LIBDIR (assumed) = {self.libdir}")
         for m in models:
             try:
@@ -433,3 +470,21 @@ class PhoneEngine:
         rep["commands"] = self.commands
         (self.stage / "dry_run.json").write_text(json.dumps(rep, indent=2, default=str))
         return rep
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Phone doctor only: device, SoC, runtime inventory, runner --help")
+    ap.add_argument("--doctor", action="store_true", required=True)
+    ap.add_argument("--adb", default=None)
+    ap.add_argument("--host-os", choices=["auto", "wsl", "native"], default="auto")
+    a = ap.parse_args()
+    eng = PhoneEngine(adb=a.adb, host_os=a.host_os)
+    try:
+        r = eng.doctor()
+    except PhoneError as e:
+        print(f"[doctor] STOP: {e}")
+        raise SystemExit(1)
+    print(f"[doctor] host OS {eng.host_os}; device {r['device_line']}; LIBDIR {r['libdir']}; "
+          f"missing {r['missing']}; report {eng.stage / 'doctor' / 'doctor.json'}")
+    raise SystemExit(0 if not any(r["missing"].values()) and r.get("soc") == EXPECT_SOC else 1)

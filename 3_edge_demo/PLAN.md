@@ -49,7 +49,7 @@ fake-adb shim, no features beyond the list above.
 | P2 | AI Hub validation of ESRGAN (S26, QAIRT 2.51) | H1 compile OK + log grep; H2 every layer on NPU; H3 two profiles within 10%; H4 PSNR device vs host >= 35 dB per image | see section 5 |
 | P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | D1 host top-1 33/50 on the 50 bench frames; D2 decode+score of the release tarball fp16_qnn outputs = doc 18 (cos 0.999995 / 0.999980, 33/50); D3 host pages for kodim23 + arbitrary JPEG; D4 phone dry-run (VRWKV qnn, ESRGAN snpe) | DONE 2026-11-17, D1-D4 PASS (section 7) |
 | P4 | Phone kit (ESRGAN SM8845 context binary + device libs, or a script for Aditya) | compile log grep; binary size recorded | DONE 2026-11-17 (Aditya): `esrgan_x4_128_htp.SM8845.bin` 38,432,768 B, compile log = only the benign option-66 line; ran on the 15R, PSNR 69.18 dB, ~300 ms/frame. Device libs already in `/data/local/tmp/qnn/eval`. See HANDOFF_FROM_ADI.md |
-| P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | TODO |
+| P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | READY 2026-11-17: remote, Aditya, native Ubuntu, `ADITYA_RUN.md`; results come back as release edge-demo-15r-run-2026-11-17 |
 
 ## 3. Recon (2026-11-17, Lakshit's laptop, WSL2 Ubuntu)
 
@@ -204,6 +204,11 @@ flag mode (+ `--keep_num_outputs 1` if present), else list mode with the ESRGAN 
 Dry run cannot know the flags, so it shows list mode.
 
 ## 6. Decisions
+
+- D8 (2026-11-17): the phone engine auto-detects WSL (`/proc/version` mentions microsoft) vs native
+  Linux. Native uses `adb` from PATH, Linux paths, staging inside `demo_out/<ts>/phone`, `xdg-open`;
+  WSL behaviour unchanged. The AI Hub ESRGAN DLC is shared as private prerelease
+  edge-demo-esrgan-aihub-dlc-2026-11-17 so the SNPE diagnostic runs on Aditya's laptop.
 
 - D6 (2026-11-17, Lakshit): ACCEPTED the reading of the AI Hub runtime logs: the 60 adsprpc /
   option-66 lines per runtime log are benign by differential control against doc 17 jobs
