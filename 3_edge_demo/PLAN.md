@@ -47,7 +47,7 @@ fake-adb shim, no features beyond the list above.
 | 0 | Recon, branch, plan | hashes match, AI Hub lists S26 | DONE 2026-11-17 |
 | P1 | ESRGAN export + host gates | E1 strict load 0/0; E2 ONNX vs torch 5 images cos >= 0.99999 and max abs diff <= 1e-4; E3 MACs within 0.1% of analytic; E4 max abs activation < 6,550; static, onnxsim-folded, constant Resize scales | DONE 2026-11-17, all PASS (section 4) |
 | P2 | AI Hub validation of ESRGAN (S26, QAIRT 2.51) | H1 compile OK + log grep; H2 every layer on NPU; H3 two profiles within 10%; H4 PSNR device vs host >= 35 dB per image | see section 5 |
-| P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | D1 host top-1 33/50 on the 50 bench frames; D2 decode+score of the release tarball fp16_qnn outputs = doc 18 (cos 0.999995 / 0.999980, 33/50); D3 host pages for kodim23 + arbitrary JPEG; D4 phone dry-run (VRWKV qnn, ESRGAN snpe) | IN PROGRESS 2026-11-17 (section 7) |
+| P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | D1 host top-1 33/50 on the 50 bench frames; D2 decode+score of the release tarball fp16_qnn outputs = doc 18 (cos 0.999995 / 0.999980, 33/50); D3 host pages for kodim23 + arbitrary JPEG; D4 phone dry-run (VRWKV qnn, ESRGAN snpe) | DONE 2026-11-17, D1-D4 PASS (section 7) |
 | P4 | Phone kit (ESRGAN SM8845 context binary + device libs, or a script for Aditya) | compile log grep; binary size recorded | TODO, decided later |
 | P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | TODO |
 
@@ -170,6 +170,38 @@ The script now gates on the compile log only and records runtime-log lines as in
 (`runtime_log_error_lines`). The run-1 `summary.json` keeps its original verdict string
 ("STOP: job logs contain 'error' lines") as the raw record; the gate table above is the
 assessed result. Lakshit to confirm he accepts this reading.
+
+## 7. P3 results (2026-11-17, env `esrgan`, branch demo/edge-showcase)
+
+App: `python 3_edge_demo/demo.py --image X --engine host|phone [--dry-run] [--models vrwkv,esrgan]
+[--route auto|qnn|snpe] [--repeats 20] [--open] [--adb PATH]`. Output `~/rwkv-work/demo_out/<ts>/`
+(index.html with base64 images, results.json with a source per number, output PNGs); `--open` copies
+the page to `C:\rwkv-demo-stage\pages\` and opens it with explorer.exe. Modules: `common/preprocess.py`,
+`engines/host_engine.py`, `engines/phone_engine.py`, `assets/manifest.json`, `fetch_assets.py`,
+`gates/d1_host_bench50.py`, `gates/d2_decode_tarball.py`, `RUNBOOK_PHONE_HOUR.md`.
+
+Assets (`~/rwkv-work/demo_assets/`, verified by `fetch_assets.py` against SHA256SUMS.txt and the manifest):
+`vrwkv_cumsum_fp16_htp.SM8845.bin` 26,734,592 B sha 9dab75f6...; `vrwkv_cumsum_fp32.dlc` 26,033,168 B
+sha 402e1a9f...; `esrgan_x4_128.dlc` 67,748,288 B sha f7de2a94... (AI Hub compile jpr7xnneg, I/O `lr`
+[1,3,128,128] -> `output_0` [1,3,512,512] float32 per AI Hub input/output spec); `esrgan_x4_128_htp.SM8845.bin`
+MISSING (P4). Release tarball extracted read-only under `demo_assets/release/eval_runs/` (runs
+015432, 015513, 020919; `Result_i/features.raw` 150,528 B; `execution_metadata.yaml` confirms input
+`input` [1,224,224,3], output `features` [1,192,14,14]; runtime files `qnn-profiling-data_0.log`,
+`SNPEDiag_0.log`).
+
+| Gate | Result |
+|---|---|
+| D1 host engine, 50 bench frames | top-1 **33/50** (doc 18: 33/50); control `scripts/eval_outputs.py` 33/50; 16.6 ms/frame single runs: PASS |
+| D2 decode+score of real 15R outputs (tarball run B) | fp16_qnn: cosine mean **0.999995** / min **0.999980**, top-1 33/50, agree 50/50; fp32_snpe identical; arrays bit-identical to `eval_outputs.load_variant`: PASS |
+| D3 host pages | kodim23 (512 crop): VRWKV top-1 macaw 87.0% (then lorikeet 0.3%), host VRWKV median 14.6 ms, ESRGAN median 1,355.7 ms = 216.7 GMAC/s; arbitrary non-square JPEG (kodim20 768x512 q90): warplane 69.6% (projectile, wing, missile, airliner), VRWKV 15.2 ms, ESRGAN 1,466.1 ms = 200.3 GMAC/s. Pages: 2 panels, 5 images, no empty cells, phone cells "not run (host only)", footer with S26 jobs. ESRGAN output PNG inspected (sharp aircraft): PASS |
+| D4 phone dry run | adb.exe `C:\platform-tools-latest-windows\platform-tools\adb.exe`; VRWKV -> route qnn (bin 26,734,592 B sha OK, input 602,112 B NHWC, lists `# input` + 1 / 21 paths); ESRGAN -> route snpe (dlc 67,748,288 B sha OK, input 196,608 B NCHW, lists 1 / 21 paths, no header); assets staged under `C:\rwkv-demo-stage\assets`; 26 adb commands printed; `--route qnn --models esrgan` reports the missing SM8845 binary cleanly: PASS |
+
+Host timings on this laptop (i7-13645HX, ORT 1.30.0, 20 threads, median of 20): VRWKV 14.6 to 16.2 ms,
+ESRGAN 1,356 to 1,518 ms (thermal/background spread).
+
+Timing on the phone (decision D7): doctor saves both runners' `--help`; `--num_inferences` found ->
+flag mode (+ `--keep_num_outputs 1` if present), else list mode with the ESRGAN upper-bound label.
+Dry run cannot know the flags, so it shows list mode.
 
 ## 6. Decisions
 

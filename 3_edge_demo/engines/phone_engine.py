@@ -154,6 +154,18 @@ class PhoneEngine:
     def push(self, local, device_path, what="push"):
         return self._run(["push", wslpath_w(local), device_path], what=what)
 
+    def staged_asset(self, a):
+        """Assets live under ~/rwkv-work (a \\wsl.localhost UNC path for Windows adb.exe); copy
+        each once into C:\\rwkv-demo-stage\\assets so adb.exe pushes from a plain C: path."""
+        cache = self.stage.parent / "assets"
+        cache.mkdir(parents=True, exist_ok=True)
+        dst = cache / a["file"]
+        if not dst.exists() or dst.stat().st_size != a["bytes"]:
+            shutil.copy2(a["local"], dst)
+        if dst.stat().st_size != a["bytes"]:
+            raise PhoneError(f"staged copy {dst} has {dst.stat().st_size} B, expected {a['bytes']}")
+        return dst
+
     def pull(self, device_path, local_dir, what="pull"):
         Path(local_dir).mkdir(parents=True, exist_ok=True)
         return self._run(["pull", device_path, wslpath_w(local_dir)], what=what)
@@ -335,7 +347,7 @@ class PhoneEngine:
         local_in, _ = self.write_input(a, x)
         dev_in = f"{self.dev}/{model}_input.raw"
         self.shell(f"mkdir -p {self.dev}", what="mkdir demo dir")
-        self.push(a["local"], f"{self.dev}/{a['file']}", what=f"push {a['file']}")
+        self.push(self.staged_asset(a), f"{self.dev}/{a['file']}", what=f"push {a['file']}")
         self.push(local_in, dev_in, what=f"push {model} input")
         list1 = self.write_list(a, 1, dev_in)
         self.push(list1, f"{self.dev}/{list1.name}", what="push list 1")
