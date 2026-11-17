@@ -7,7 +7,7 @@ Design (3_edge_demo/PLAN.md P3, AGENTS.md 4a/4b/4c, scripts/demo_device.sh):
   phone under /data/local/tmp/qnn (depth <= 3), picks LIBDIR (the dir holding qnn-net-run /
   snpe-net-run) and reuses it in place. Saves `qnn-net-run --help` and `snpe-net-run --help`
   (decision D7) and derives the timing mode from them. Writes only under DEVICE_DIR
-  (/data/local/tmp/qnn/demo); never deletes or overwrites anything else.
+  (/data/local/tmp/qnn/edge_demo); never deletes or overwrites anything else.
 - Routes: qnn = qnn-net-run --retrieve_context <SM8845 bin>, input list "# <name>" + device
   paths; snpe = snpe-net-run --container <dlc> --use_dsp, input list = absolute device paths,
   no header (pitfall 9). route "auto" prefers qnn when the asset exists.
@@ -207,8 +207,13 @@ class PhoneEngine:
             where.setdefault(Path(f).name, []).append(str(Path(f).parent))
         rep["inventory"] = {k: where.get(k, []) for grp in RUNTIME_FILES.values() for k in grp}
         # LIBDIR = dir with qnn-net-run, else snpe-net-run, else the dir holding most libs
-        cands = where.get("qnn-net-run") or where.get("snpe-net-run") or []
-        if cands:
+        # prefer a dir holding BOTH runners (on the 15R: /data/local/tmp/qnn/eval; the top-level
+        # /data/local/tmp/qnn also has qnn-net-run but no SNPE files)
+        both = [d for d in where.get("qnn-net-run", []) if d in where.get("snpe-net-run", [])]
+        cands = both or where.get("qnn-net-run") or where.get("snpe-net-run") or []
+        if self.libdir in cands:
+            pass  # keep the assumed LIBDIR (default /data/local/tmp/qnn/eval) when it qualifies
+        elif cands:
             self.libdir = cands[0]
         rep["libdir"] = self.libdir
         rep["missing"] = {}

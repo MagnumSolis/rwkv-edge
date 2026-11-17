@@ -48,7 +48,7 @@ fake-adb shim, no features beyond the list above.
 | P1 | ESRGAN export + host gates | E1 strict load 0/0; E2 ONNX vs torch 5 images cos >= 0.99999 and max abs diff <= 1e-4; E3 MACs within 0.1% of analytic; E4 max abs activation < 6,550; static, onnxsim-folded, constant Resize scales | DONE 2026-11-17, all PASS (section 4) |
 | P2 | AI Hub validation of ESRGAN (S26, QAIRT 2.51) | H1 compile OK + log grep; H2 every layer on NPU; H3 two profiles within 10%; H4 PSNR device vs host >= 35 dB per image | see section 5 |
 | P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | D1 host top-1 33/50 on the 50 bench frames; D2 decode+score of the release tarball fp16_qnn outputs = doc 18 (cos 0.999995 / 0.999980, 33/50); D3 host pages for kodim23 + arbitrary JPEG; D4 phone dry-run (VRWKV qnn, ESRGAN snpe) | DONE 2026-11-17, D1-D4 PASS (section 7) |
-| P4 | Phone kit (ESRGAN SM8845 context binary + device libs, or a script for Aditya) | compile log grep; binary size recorded | TODO, decided later |
+| P4 | Phone kit (ESRGAN SM8845 context binary + device libs, or a script for Aditya) | compile log grep; binary size recorded | DONE 2026-11-17 (Aditya): `esrgan_x4_128_htp.SM8845.bin` 38,432,768 B, compile log = only the benign option-66 line; ran on the 15R, PSNR 69.18 dB, ~300 ms/frame. Device libs already in `/data/local/tmp/qnn/eval`. See HANDOFF_FROM_ADI.md |
 | P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | TODO |
 
 ## 3. Recon (2026-11-17, Lakshit's laptop, WSL2 Ubuntu)

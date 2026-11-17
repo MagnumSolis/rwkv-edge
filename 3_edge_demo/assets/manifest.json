@@ -1,7 +1,7 @@
 {
-  "_note": "Per-asset record read by the phone engine. Local root: ~/rwkv-work/demo_assets/ (never committed). Device dir: /data/local/tmp/qnn/demo/. Raw I/O = little-endian float32, file size must equal bytes (AGENTS.md 4c).",
+  "_note": "Per-asset record read by the phone engine. Local root: ~/rwkv-work/demo_assets/ (never committed). Device dir: /data/local/tmp/qnn/edge_demo/. Raw I/O = little-endian float32, file size must equal bytes (AGENTS.md 4c).",
   "local_root": "~/rwkv-work/demo_assets",
-  "device_dir": "/data/local/tmp/qnn/demo",
+  "device_dir": "/data/local/tmp/qnn/edge_demo",
   "assets": {
     "vrwkv_qnn": {
       "model": "vrwkv", "route": "qnn",
@@ -41,11 +41,12 @@
     },
     "esrgan_qnn": {
       "model": "esrgan", "route": "qnn",
-      "file": "esrgan_x4_128_htp.SM8845.bin", "bytes": null, "sha256": null,
-      "source": "MISSING: SM8845 context binary not built yet (P4, needs QAIRT 2.51 SDK: qnn-context-binary-generator with soc_id 97, fp16 relaxed, vtcm 8, as compile_qnn_fp16.sh)",
-      "graph_name": null,
-      "input": {"name": "lr", "shape": [1, 3, 128, 128], "layout": "NCHW", "dtype": "float32", "bytes": 196608, "source": "same as esrgan_snpe"},
-      "output": {"name": "output_0", "shape": [1, 3, 512, 512], "layout": "NCHW", "dtype": "float32", "bytes": 3145728, "file": "output_0.raw", "source": "same as esrgan_snpe"},
+      "file": "esrgan_x4_128_htp.SM8845.bin", "bytes": 38432768,
+      "sha256": "dbb0ca49ed418e7ca8d760f827b79e5174960969b0bec97d20500a4022b6e52c",
+      "source": "release edge-demo-esrgan-sm8845-2026-11-17 (Aditya, 2026-11-17): esrgan/compile_esrgan_sm8845.sh, local QAIRT 2.51.0.260929, qairt-converter on esrgan_x4_128.onnx (sha a421451a...496f20) -> qnn-context-binary-generator soc_id 97, fp16 relaxed, vtcm 8, O3. 15R run 2026-11-17: PSNR 69.18 dB vs host ORT, ~300 ms NPU execute (HANDOFF_FROM_ADI.md)",
+      "graph_name": "esrgan_x4_128_fp32",
+      "input": {"name": "lr", "shape": [1, 3, 128, 128], "layout": "NCHW", "dtype": "float32", "bytes": 196608, "source": "qairt-dlc-info of esrgan_x4_128_fp32.dlc (lr APP_WRITE [1,3,128,128]; NHWC transpose is inside the graph)"},
+      "output": {"name": "sr", "shape": [1, 3, 512, 512], "layout": "NCHW", "dtype": "float32", "bytes": 3145728, "file": "sr.raw", "source": "qairt-dlc-info + 15R run 2026-11-17: Result_0/sr.raw 3,145,728 B"},
       "runtime_files": ["qnn-profiling-data_*.log", "execution_metadata.yaml"]
     }
   }

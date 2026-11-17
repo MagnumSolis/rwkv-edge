@@ -1,5 +1,9 @@
 # Runbook: the one-hour phone session (OnePlus 15R, SM8845)
 
+> Updated 2026-11-17 by Aditya: read HANDOFF_FROM_ADI.md first. ESRGAN now has a tested SM8845
+> QNN binary (`--route auto` uses it, ~300 ms/frame, PSNR 69 dB); the device dir is
+> `/data/local/tmp/qnn/edge_demo` (Aditya's `/data/local/tmp/qnn/demo` already exists and must stay).
+
 Goal: two screen-recorded demo takes with both models on the NPU, plus a VRWKV sanity check
 against doc 18, within 60 minutes. Ordered by risk: the only never-tested path (the AI Hub
 ESRGAN DLC through SNPE on the 15R) is tried first, right after the doctor, so a failure there
@@ -14,7 +18,7 @@ true. Commands run in WSL, env `esrgan`, from `~/rwkv-edge`.
     ls /mnt/c/platform-tools-latest-windows/platform-tools/adb.exe   # adb present
 
 Variables used below: `ADB=/mnt/c/platform-tools-latest-windows/platform-tools/adb.exe`,
-`DEV=/data/local/tmp/qnn/demo` (ours; nothing outside it is ever touched), `LIBDIR` = where the
+`DEV=/data/local/tmp/qnn/edge_demo` (ours; nothing outside it is ever touched), `LIBDIR` = where the
 doctor finds qnn-net-run (expected `/data/local/tmp/qnn/eval`, left by `scripts/demo_device.sh`).
 Rule for every pulled output: file size must equal the manifest bytes (VRWKV features.raw
 150,528 B; ESRGAN output_0.raw 3,145,728 B) before anything is scored or shown. The engine
@@ -30,7 +34,7 @@ enforces this (`decode_outputs`); check it by eye too in the pulled folder.
 | 30-38 | Full demo take 2 (screen-record), a different image | `python 3_edge_demo/demo.py --image <Lakshit's own photo or kodim19_512.png> --engine phone --route auto --repeats 20 --open` | same criteria; lighthouse -> beacon for kodim19 |
 | 38-44 | Spare: ESRGAN on the remaining Kodak image(s) | `... --image ~/rwkv-work/esrgan/images/kodim05_512.png --engine phone --models esrgan --repeats 20` | PSNR >= 35 dB |
 | 44-50 | Pull logs | Already pulled per run under `C:\rwkv-demo-stage\<ts>\pull\<model>\` (runner stdout log, `qnn-profiling-data_0.log` / `execution_metadata.yaml` / `SNPEDiag_0.log`, Result_0). Copy the whole `C:\rwkv-demo-stage` folder to `~/rwkv-work/demo_phone_2026-11-XX/` plus `~/rwkv-work/demo_out/<ts>/` (pages + results.json). | folder sizes > 0; results.json has `phone_status: ok` |
-| 50-55 | Clean up OUR dir only | `$ADB shell "rm -rf /data/local/tmp/qnn/demo"` (never touch `/data/local/tmp/qnn/eval` or anything else) | `$ADB shell "ls /data/local/tmp/qnn"` still lists Aditya's dirs |
+| 50-55 | Clean up OUR dir only | `$ADB shell "rm -rf /data/local/tmp/qnn/edge_demo"` (never touch `/data/local/tmp/qnn/eval` or anything else) | `$ADB shell "ls /data/local/tmp/qnn"` still lists Aditya's dirs |
 | 55-60 | Hand the phone back; write the numbers into PLAN.md section 7 (job: the per-frame ms, round trip, cosine, PSNR, timing mode and label) | - | every number traced to a results.json |
 
 ## What the doctor needs to find on the phone (else the P4 kit must supply it)

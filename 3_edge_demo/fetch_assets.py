@@ -22,6 +22,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RELEASE = "mlee-s1-artifacts-2026-11-14"
 REPO_GH = "MagnumSolis/rwkv-edge"
+RELEASE2 = "edge-demo-esrgan-sm8845-2026-11-17"   # ESRGAN SM8845 context binary (P4, Aditya)
+RELEASE2_FILES = ["esrgan_x4_128_htp.SM8845.bin", "SHA256SUMS_esrgan_sm8845.txt"]
 RELEASE_FILES = ["vrwkv_cumsum_fp16_htp.SM8845.bin", "vrwkv_cumsum_fp32.dlc", "SHA256SUMS.txt",
                  "device_eval_runs_2026-11-14.tar.gz", "qnn_compile_config_and_log.tar.gz"]
 
@@ -52,8 +54,14 @@ def main():
                 print(f"[gh] downloading {f}", flush=True)
                 subprocess.run(["gh", "release", "download", RELEASE, "-R", REPO_GH, "-p", f,
                                 "-D", str(rel)], check=True)
+        for f in RELEASE2_FILES:
+            if not (rel / f).exists():
+                print(f"[gh] downloading {f} ({RELEASE2})", flush=True)
+                subprocess.run(["gh", "release", "download", RELEASE2, "-R", REPO_GH, "-p", f,
+                                "-D", str(rel)], check=True)
     sums = {}
-    for line in (rel / "SHA256SUMS.txt").read_text().splitlines():
+    sum_files = [rel / "SHA256SUMS.txt"] + [rel / "SHA256SUMS_esrgan_sm8845.txt"] * (rel / "SHA256SUMS_esrgan_sm8845.txt").exists()
+    for line in "\n".join(x.read_text() for x in sum_files).splitlines():
         if line.strip():
             h, name = line.split()
             sums[name] = h
