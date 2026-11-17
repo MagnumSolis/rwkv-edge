@@ -98,7 +98,7 @@ Commands:
 | E1 strict load | 0 missing, 0 unexpected, 16,697,987 params: PASS |
 | Export | legacy exporter (`dynamo=False`), opset 17, ir_version 8, raw 1,187 nodes -> onnxsim 1,093 nodes (Conv 351, LeakyRelu 279, Concat 276, Add 93, Mul 92, Resize 2); input `lr` [1,3,128,128], output `sr` [1,3,512,512]; both Resize nearest with constant scales [1,1,2,2]; `onnx.checker` OK. File `~/rwkv-work/esrgan/onnx/esrgan_x4_128.onnx`, 67,116,016 B, sha256 `a421451a951504432c7490786e351940d65714762b05a188c40b673de4496f20`. |
 | E2 ONNX vs torch (5 images) | cosine 1.00000000 on all five; max abs diff 4.68e-6 (kodim23), 5.36e-6 (kodim19), 6.35e-6 (kodim05), 6.38e-6 (kodim01), 8.64e-6 (kodim20): PASS |
-| E3 MACs | ONNX 293,713,5xx MAC = 293.7135 GMAC vs analytic 293.7135 GMAC, rel diff 0.00000%: PASS (first run failed only because the counter summed the two graph constants, the 0.2 residual scalar and the Resize scales, into "params" = 16,697,992; counter fixed to count Conv/MatMul/Gemm inputs only) |
+| E3 MACs | ONNX 293,713,477,632 MAC = 293.7135 GMAC vs analytic 293.7135 GMAC, rel diff 0.00000%: PASS (first run failed only because the counter summed the two graph constants, the 0.2 residual scalar and the Resize scales, into "params" = 16,697,992; counter fixed to count Conv/MatMul/Gemm inputs only) |
 | E4 fp16 headroom | max abs activation over every module output on 5 images = 30.383 (body.22.rdb3.conv5, kodim05), limit 6,550: PASS |
 | Host CPU (ORT 1.30.0, 20 logical CPUs, warmup 3, runs 10) | mean 1,400.8 ms, median 1,393.9, min 1,331.3, max 1,479.5 ms per frame; 293.7 GMAC/frame = 209.7 GMAC/s |
 
@@ -115,11 +115,66 @@ Script: `3_edge_demo/esrgan/aihub_validate.py` (uses `hub_common.py`). Compile o
 `--target_runtime qnn_dlc --qairt_version 2.51`; run options
 `--qnn_options default_graph_htp_precision=FLOAT16 --qairt_version 2.51`.
 
+Run 1 (2026-11-17, 04:2x-04:3x UTC), `esrgan_x4_128.onnx` sha256 a421451a...496f20, uploaded
+model `mqpz304po`, compiled target `mng1gp7lo` (DLC 67,748,288 B), QAIRT reported by the job
+2.51.0.260929181845, graph `graph_1m0v8uea`. Outputs: `~/rwkv-work/esrgan/hub_outputs/esrgan_128/`
+(summary.json, profile_1/2.json, device_outputs.npz, ort_fp32_outputs.npz, device PNGs, logs).
+
 | # | Date | Job | ID | URL | Result |
 |---|---|---|---|---|---|
-(filled in as jobs are created)
+| 1 | 2026-11-17 | compile qnn_dlc | jpr7xnneg | https://workbench.aihub.qualcomm.com/jobs/jpr7xnneg/ | SUCCESS; compiled I/O `lr` [1,3,128,128] f32 -> `output_0` [1,3,512,512] f32 (same layout as ONNX); compile log: 0 'error' lines |
+| 2 | 2026-11-17 | profile 1 (fp16 HTP) | j578o79rp | https://workbench.aihub.qualcomm.com/jobs/j578o79rp/ | SUCCESS; 1,028/1,028 layers NPU; est. 25.740 ms (min), mean 29.67, median 29.93, p90 31.05, max 31.42 ms over 100 iters; peak mem 209.9 MB; first load 8,825 ms |
+| 3 | 2026-11-17 | profile 2 (fp16 HTP) | jglqw1x8p | https://workbench.aihub.qualcomm.com/jobs/jglqw1x8p/ | SUCCESS; 1,028/1,028 NPU; est. 25.809 ms (min), mean 29.42, median 29.62, p90 30.95, max 31.25 ms; peak mem 223.7 MB |
+| 4 | 2026-11-17 | inference, 3 demo images | j560od705 | https://workbench.aihub.qualcomm.com/jobs/j560od705/ | SUCCESS; vs host ORT FP32: cosine mean 0.9999997 / min 0.9999996, max abs diff 8.24e-3, all finite; PSNR kodim23 69.16 dB, kodim19 68.34 dB, kodim05 68.88 dB |
+
+Jobs used: 4 of 8. No 64x64 attempt needed.
+
+| Gate | Result |
+|---|---|
+| H1 compile OK + log grep | PASS: compile job SUCCESS, `grep -i error` on `jpr7xnneg.log` = 0 lines. Note below on the runtime logs. |
+| H2 every layer on NPU | PASS: 1,028/1,028 on both profiles (compute_units {NPU: 1028}) |
+| H3 profiles within 10% | PASS: 25.740 vs 25.809 ms, gap 0.3% |
+| H4 PSNR >= 35 dB per image | PASS: min 68.34 dB (kodim19) |
+
+Latency reading (plain language): AI Hub's "estimated_inference_time" is the fastest of 100 runs
+(25.7 ms); the typical run is about 29.5 ms (median). Both are far below the laptop CPU's 1,401 ms
+for the same 293.7 GMAC frame: about 10 TMAC/s effective on the S26 NPU at the median versus
+0.21 TMAC/s on the 20-thread laptop CPU, a 47x speed-up. Per-layer profile: the dense-block convs
+dominate (the `conv_token` group is 28% of cycles), then the two LeakyReLU after the upsamples,
+the two layout transposes and the two Resizes.
+
+H1 note (recorded, not a gate failure). The first version of `aihub_validate.py` grepped every
+downloaded log and stopped because the three device RUNTIME logs (profile1, profile2, inference)
+each contain 60 lines matching "error". These are AI Hub's on-device adsprpc messages at
+"profiler/info" level and the known benign "QnnDsp <E> unexpected GraphHtpSettings option 66"
+(docs/10 compile table). Differential control: the accepted doc 17 VRWKV runs jp8r0klqg,
+j56me0knp and jp37vrymg carry exactly the same 60 lines each (18 of them
+`fastrpc_get_domains_request failed`), and their compile log is also clean. Distinct lines
+(counts per log):
+
+    9  [adsprpc] fastrpc_apps_user.c:1129: Error: 0x14: remote_system_request failed.
+    9  [adsprpc] fastrpc_apps_user.c:1101: Error: 0x14: fastrpc_get_domains_request failed. Unable to query available domains
+    4  [adsprpc] log_config.c:687:Error : Unable to add watcher for folder /vendor/lib64/rfs/dsp : errno is Permission denied
+    4  [adsprpc] log_config.c:687:Error : Unable to add watcher for folder /vendor/lib/rfsa/adsp : errno is Permission denied
+    4  [adsprpc] fastrpc_apps_user.c:7196: open_dev : panic error codes sent successfully
+    4  [adsprpc] fastrpc_apps_user.c:6192: Error 0xd: open_shell failed for domain 3 ... (errno Permission denied)
+    4  [adsprpc] fastrpc_apps_user.c:4366: Error 0xe: remote_handle_control_domain failed for request ID 2 on domain 3 (errno Permission denied)
+    4  [adsprpc] apps_std_imp.c:377: Error 0x2: apps_std_fopen_fd failed for .../cdsp/./libQnnHtpV81Skel.so (No such file or directory)
+    4  [adsprpc] adspmsgd.c:104::error: 0x8000040d: AEE_SUCCESS == (nErr = adspmsgd_adsp1_wait(handle, &bytesToRead))
+    4  [adsprpc] remote_handle_control failed for request ID 2 (3x errno Permission denied, 1x errno Success)
+    4  [adsprpc] apps_std_fopen_fd done for .../aarch64-android/./libQnnHtpV81Skel.so (the retry that succeeds)
+    4  [adsprpc] adspmsgd.c:114:Error 0x8000040d: adspmsgd_reader thread of domain 3 ... exiting (errno Success)
+    2  QnnDsp <E> unexpected GraphHtpSettings option 66
+
+The script now gates on the compile log only and records runtime-log lines as information
+(`runtime_log_error_lines`). The run-1 `summary.json` keeps its original verdict string
+("STOP: job logs contain 'error' lines") as the raw record; the gate table above is the
+assessed result. Lakshit to confirm he accepts this reading.
 
 ## 6. Decisions
+
+- D5 (2026-11-17): H1 is the compile log. AI Hub device runtime logs always carry the
+  adsprpc 'Error' lines above (same in the accepted doc 17 runs); they are recorded, not gated.
 
 - D1 (2026-11-17): demo images = Kodak set (unrestricted licence), 512 crop -> 128 input; three
   for the page, five for the gates.
