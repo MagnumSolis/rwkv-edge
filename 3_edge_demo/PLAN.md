@@ -49,7 +49,7 @@ fake-adb shim, no features beyond the list above.
 | P2 | AI Hub validation of ESRGAN (S26, QAIRT 2.51) | H1 compile OK + log grep; H2 every layer on NPU; H3 two profiles within 10%; H4 PSNR device vs host >= 35 dB per image | see section 5 |
 | P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | D1 host top-1 33/50 on the 50 bench frames; D2 decode+score of the release tarball fp16_qnn outputs = doc 18 (cos 0.999995 / 0.999980, 33/50); D3 host pages for kodim23 + arbitrary JPEG; D4 phone dry-run (VRWKV qnn, ESRGAN snpe) | DONE 2026-11-17, D1-D4 PASS (section 7) |
 | P4 | Phone kit (ESRGAN SM8845 context binary + device libs, or a script for Aditya) | compile log grep; binary size recorded | DONE 2026-11-17 (Aditya): `esrgan_x4_128_htp.SM8845.bin` 38,432,768 B, compile log = only the benign option-66 line; ran on the 15R, PSNR 69.18 dB, ~300 ms/frame. Device libs already in `/data/local/tmp/qnn/eval`. See HANDOFF_FROM_ADI.md |
-| P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | READY 2026-11-17: remote, Aditya, native Ubuntu, `ADITYA_RUN.md`; results come back as release edge-demo-15r-run-2026-11-17 |
+| P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | DONE 2026-11-17 (Aditya, remote, native Ubuntu, `ADITYA_RUN.md`): all steps PASS, results in section 7 (P5 results) and release edge-demo-15r-run-2026-11-17 |
 
 ## 3. Recon (2026-11-17, Lakshit's laptop, WSL2 Ubuntu)
 
@@ -203,8 +203,69 @@ Timing on the phone (decision D7): doctor saves both runners' `--help`; `--num_i
 flag mode (+ `--keep_num_outputs 1` if present), else list mode with the ESRGAN upper-bound label.
 Dry run cannot know the flags, so it shows list mode.
 
+### P5 results: OnePlus 15R, remote run by Aditya (2026-11-17, 17:50 to 17:58 IST)
+
+Source: `3_edge_demo/RESULTS_15R_RUN_FROM_ADI.md` (numbers copied verbatim; run dirs are the
+`demo_out/<ts>/` folders inside `edge_demo_15r_run_2026-11-17.tar.gz`, private prerelease
+edge-demo-15r-run-2026-11-17). Phone: OnePlus 15R CPH2767 (SM8845), runtime
+`/data/local/tmp/qnn/eval` (QAIRT 2.51.0.260929). Laptop: Aditya's native Ubuntu, 16 logical
+CPUs, onnxruntime 1.30.0. Phone times are the differential per-frame time (T21 - T1) / 20, R = 20,
+unless stated. Doctor: qnn-net-run has `--num_inferences`, `--duration`, `--keep_num_outputs`
+(timing mode flag); snpe-net-run has `--duration`, `--keep_num_outputs` (timing mode list).
+No STOP, no traceback, every exit code 0, no code changes.
+
+ESRGAN x4 on the 15R NPU, qnn route (`esrgan_x4_128_htp.SM8845.bin`), 9 runs:
+
+| Run dir | Image | Phone ms/frame | PSNR vs host | Laptop CPU ms | Speed-up |
+|---|---|---|---|---|---|
+| 20261117_175220 | kodim23 | 294.82 | 69.18 dB | 1,206.7 | 4.1x |
+| 20261117_175238 | kodim19 | 297.16 | 68.42 dB | 1,209.0 | 4.1x |
+| 20261117_175253 | kodim05 | 302.62 | 68.94 dB (first 15R value; S26 gave 68.88) | 1,838.5 (outlier) | 6.1x |
+| take 1 (20261117_175539 / 175555 / 175612) | kodim19 / kodim05 / kodim23 | 294.24 / 300.62 / 300.57 | 68.42 / 68.94 / 69.18 dB | kodim23: 1,193.7 | kodim23: 4.0x |
+| take 2 (20261117_175643 / 175702 / 175722) | kodim19 / kodim05 / kodim19 | 298.03 / 294.56 / 301.30 | 68.42 / 68.94 / 68.42 dB | first two runs: 2,091 and 2,144 (outliers) | - |
+
+- ESRGAN phone time: **294 to 303 ms/frame** over the 9 runs (294.24 to 302.62); `sr.raw` passed the
+  3,145,728 B size check every time; matches Aditya's smoke run (NetRun 302.9 / 303.9 ms) within 3%.
+- PSNR phone vs host: **69.18 / 68.42 / 68.94 dB** (kodim23 / kodim19 / kodim05).
+- Laptop CPU ESRGAN: **1,194 to 1,228 ms** in clean runs, so the NPU is **about 4x** faster
+  (4.0x to 4.1x on the pages); outliers **1,838.5 to 2,144 ms** under other load (cause not
+  checked). Each page shows the live number of its own run.
+
+VRWKV on the 15R NPU, qnn route (`vrwkv_cumsum_fp16_htp.SM8845.bin`):
+
+| Run dir | Image | Phone top-1 / host top-1 | Cosine phone vs host | Phone ms/frame |
+|---|---|---|---|---|
+| 20261117_175318 | kodim23 | macaw / macaw (host 87.0%) | 0.9999982 | 30.77 |
+| 20261117_175612 (take 1) | kodim23 | macaw / macaw | 0.999998 | 28.92 |
+| 20261117_175722 (take 2) | kodim19 | beacon / beacon | 0.999998 | 28.13 |
+| bench5_20261117_175321 (R = 5) | bench frames 0 to 4 | agreement 5/5 | min 0.9999829 (0.9999829 to 0.9999969) | 27.96 to 36.40 (R = 5, noisier) |
+
+- VRWKV phone time: **28.1 to 30.8 ms/frame** at R = 20 (doc 18 NetRun: 26.66 ms); cosine
+  **0.999998**; bench5 **PASS** (min 0.9999829 >= 0.99998, 5/5 top-1 agreement).
+
+Demo takes (`run_phone_demo.sh`, screen-recorded): take 1 (last image kodim23) **51 s**, take 2
+(kodim19) **61 s**, both exit 0, 0 "not run" cells on either final page, both footer blocks
+render. Verdict in the source: about 1 minute per take, so it can run live at the eval.
+
+Open items from the source: phone cleanup `rm -rf /data/local/tmp/qnn/edge_demo` was not run by
+the agent and is pending for Aditya by hand; the recording (2:22, MP4) shows the terminal only, so
+the release carries full-page screenshots of both final pages (`page_take1_kodim23.png`,
+`page_take2_kodim19.png`). Diagnostic (SNPE route): decision D9.
+
 ## 6. Decisions
 
+- D9 (2026-11-17): SNPE diagnostic (`RESULTS_15R_RUN_FROM_ADI.md` step 5, run dir
+  20261117_175337, kodim23). The AI Hub DLC through `snpe-net-run --use_dsp` runs at
+  **162.95 ms/frame** (upper bound: list mode, each 3.1 MB output written to phone storage) vs
+  **294.82 ms/frame** for our SM8845 context binary on the qnn route, at equal PSNR (69.18 dB).
+  Its single-call time T1 is **34.7 s** (34,689 ms; SNPE builds the HTP graph at every start), so
+  the SNPE route is **not used for the demo**. Same chip, same runtime libs, same PSNR: part of the
+  15R vs S26 gap (about 300 ms vs 29.5 ms median) is our context-binary compile settings; the
+  AI Hub DLC is still about 5.5x slower than the S26 median, so the phone or runtime may explain
+  the rest. Semester-2 follow-up: build the context binary from the AI Hub DLC with
+  `qnn-context-binary-generator` and compare; compare AI Hub's compile options (job jpr7xnneg) with
+  ours (fp16_relaxed_precision 1, vtcm_mb 8, O 3, soc_id 97); read the pulled `out_21_runtime/`
+  profile with `snpe-diagview` for the per-layer split.
 - D8 (2026-11-17): the phone engine auto-detects WSL (`/proc/version` mentions microsoft) vs native
   Linux. Native uses `adb` from PATH, Linux paths, staging inside `demo_out/<ts>/phone`, `xdg-open`;
   WSL behaviour unchanged. The AI Hub ESRGAN DLC is shared as private prerelease
