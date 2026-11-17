@@ -1,0 +1,52 @@
+{
+  "_note": "Per-asset record read by the phone engine. Local root: ~/rwkv-work/demo_assets/ (never committed). Device dir: /data/local/tmp/qnn/demo/. Raw I/O = little-endian float32, file size must equal bytes (AGENTS.md 4c).",
+  "local_root": "~/rwkv-work/demo_assets",
+  "device_dir": "/data/local/tmp/qnn/demo",
+  "assets": {
+    "vrwkv_qnn": {
+      "model": "vrwkv", "route": "qnn",
+      "file": "vrwkv_cumsum_fp16_htp.SM8845.bin", "bytes": 26734592,
+      "sha256": "9dab75f6a8b5aa63909b1806bae4355649376891cfb5821c73ba688f0fd29f3f",
+      "source": "release mlee-s1-artifacts-2026-11-14 (SHA256SUMS.txt); QNN fp16 HTP context binary, soc_id 97 / v81, docs/18",
+      "graph_name": "vrwkv_cumsum_fp32",
+      "input": {"name": "input", "shape": [1, 224, 224, 3], "layout": "NHWC", "dtype": "float32", "bytes": 602112,
+                "source": "execution_metadata.yaml of the 15R run eval_run_20261114_015513 (tarball) + pitfall 12"},
+      "output": {"name": "features", "shape": [1, 192, 14, 14], "layout": "NCHW (ONNX layout, eval_outputs.py)", "dtype": "float32", "bytes": 150528,
+                 "file": "features.raw", "source": "execution_metadata.yaml + Result_i/features.raw in the tarball"},
+      "runtime_files": ["qnn-profiling-data_*.log", "execution_metadata.yaml"]
+    },
+    "vrwkv_snpe": {
+      "model": "vrwkv", "route": "snpe",
+      "file": "vrwkv_cumsum_fp32.dlc", "bytes": 26033168,
+      "sha256": "402e1a9fd5e4d14039947af2432349be022741f285ac2c9456fd08011cba0800",
+      "source": "release mlee-s1-artifacts-2026-11-14 (SHA256SUMS.txt); FP32 cumsum DLC, docs/14",
+      "graph_name": "vrwkv_cumsum_fp32",
+      "input": {"name": "input", "shape": [1, 224, 224, 3], "layout": "NHWC", "dtype": "float32", "bytes": 602112,
+                "source": "pitfall 12 + list_snpe.txt / out_fp32_snpe.log of the tarball run"},
+      "output": {"name": "features", "shape": [1, 192, 14, 14], "layout": "NCHW (ONNX layout)", "dtype": "float32", "bytes": 150528,
+                 "file": "features.raw", "source": "Result_i/features.raw of fp32_snpe in the tarball"},
+      "runtime_files": ["SNPEDiag_*.log"]
+    },
+    "esrgan_snpe": {
+      "model": "esrgan", "route": "snpe",
+      "file": "esrgan_x4_128.dlc", "bytes": 67748288,
+      "sha256": "f7de2a949848b768fb420540d607c80e97970346d087e181147d8f87aedaf4cc",
+      "source": "AI Hub compile job jpr7xnneg (qnn_dlc, QAIRT 2.51.0.260929181845), downloaded by aihub_validate.py on 2026-11-17; sha computed locally. NEVER run on the 15R yet (first run = phone-hour smoke test).",
+      "graph_name": "graph_1m0v8uea",
+      "input": {"name": "lr", "shape": [1, 3, 128, 128], "layout": "NCHW", "dtype": "float32", "bytes": 196608,
+                "source": "AI Hub compiled input_spec (summary.json compiled_io); to be confirmed on-device by the output file size"},
+      "output": {"name": "output_0", "shape": [1, 3, 512, 512], "layout": "NCHW", "dtype": "float32", "bytes": 3145728,
+                 "file": "output_0.raw", "source": "AI Hub compiled output_spec; file name assumed <output name>.raw as for features.raw, verified on device"},
+      "runtime_files": ["SNPEDiag_*.log"]
+    },
+    "esrgan_qnn": {
+      "model": "esrgan", "route": "qnn",
+      "file": "esrgan_x4_128_htp.SM8845.bin", "bytes": null, "sha256": null,
+      "source": "MISSING: SM8845 context binary not built yet (P4, needs QAIRT 2.51 SDK: qnn-context-binary-generator with soc_id 97, fp16 relaxed, vtcm 8, as compile_qnn_fp16.sh)",
+      "graph_name": null,
+      "input": {"name": "lr", "shape": [1, 3, 128, 128], "layout": "NCHW", "dtype": "float32", "bytes": 196608, "source": "same as esrgan_snpe"},
+      "output": {"name": "output_0", "shape": [1, 3, 512, 512], "layout": "NCHW", "dtype": "float32", "bytes": 3145728, "file": "output_0.raw", "source": "same as esrgan_snpe"},
+      "runtime_files": ["qnn-profiling-data_*.log", "execution_metadata.yaml"]
+    }
+  }
+}
