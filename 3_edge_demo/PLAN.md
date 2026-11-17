@@ -47,7 +47,7 @@ fake-adb shim, no features beyond the list above.
 | 0 | Recon, branch, plan | hashes match, AI Hub lists S26 | DONE 2026-11-17 |
 | P1 | ESRGAN export + host gates | E1 strict load 0/0; E2 ONNX vs torch 5 images cos >= 0.99999 and max abs diff <= 1e-4; E3 MACs within 0.1% of analytic; E4 max abs activation < 6,550; static, onnxsim-folded, constant Resize scales | DONE 2026-11-17, all PASS (section 4) |
 | P2 | AI Hub validation of ESRGAN (S26, QAIRT 2.51) | H1 compile OK + log grep; H2 every layer on NPU; H3 two profiles within 10%; H4 PSNR device vs host >= 35 dB per image | see section 5 |
-| P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | dry-run validates all commands/sizes/lists; host engine reproduces doc 18 cosine on the 50 frames for VRWKV; page opens | TODO (needs adb.exe: install platform-tools to `C:\platform-tools`) |
+| P3 | Demo app (`demo.py`, host + phone engines, `--dry-run`, HTML page) | D1 host top-1 33/50 on the 50 bench frames; D2 decode+score of the release tarball fp16_qnn outputs = doc 18 (cos 0.999995 / 0.999980, 33/50); D3 host pages for kodim23 + arbitrary JPEG; D4 phone dry-run (VRWKV qnn, ESRGAN snpe) | IN PROGRESS 2026-11-17 (section 7) |
 | P4 | Phone kit (ESRGAN SM8845 context binary + device libs, or a script for Aditya) | compile log grep; binary size recorded | TODO, decided later |
 | P5 | Phone hour: run both models, record NPU times and outputs | device outputs vs host; numbers into this file | TODO |
 
@@ -60,7 +60,7 @@ fake-adb shim, no features beyond the list above.
 | AI Hub | qai_hub 0.56.0; "Samsung Galaxy S26" listed: chipset sm8850-ad, hexagon v81, soc-model 87, htp fp16 supported (also S26 Ultra, S26+, S26 Family). |
 | VRWKV ONNX | `~/rwkv-work/onnx/vrwkv_tiny_cumsum.onnx` sha256 `be5a640479e46b155c5617aeca803b30674933ae02a94cc80e6a46e22603dc26` (expected be5a6404...dc26: MATCH). IR 10, opset 18, 2,288 nodes, `input` [1,3,224,224] -> `features` [1,192,14,14]. |
 | Checkpoint | `~/rwkv-work/ckpt/vrwkv_t_in1k_224.pth` sha256 `663f966ab9860e43809d6e9beffc53f090487ac414aaf4ef06c9624f774cf49f` (expected 663f966a...f49f: MATCH). |
-| adb.exe | NOT FOUND: not on the Windows PATH, not at `C:\platform-tools`, nowhere under `C:\Users\Lenovo` (depth 5), no Android SDK. P3 installs platform-tools. |
+| adb.exe | Was absent on 2026-11-17 morning. Lakshit installed platform-tools: found at `C:\platform-tools-latest-windows\platform-tools\adb.exe` (Android Debug Bridge 1.0.41, version 37.0.1-15733141; not under `C:\platform-tools`). Runs from WSL; no device attached. |
 | Local QAIRT | none. |
 | Disk / RAM / CPU | WSL root 936 GB free; `C:` 30 GB free; RAM 7 GB (4 GB free); Intel i7-13645HX, 20 logical CPUs. |
 | Release | `mlee-s1-artifacts-2026-11-14` (prerelease): `vrwkv_cumsum_fp16_htp.SM8845.bin` 26,734,592 B, `vrwkv_cumsum_fp32.dlc`, `vrwkv_cumsum_all_int16.dlc`, `SHA256SUMS.txt`, device runs, PDFs. `gh auth status` OK. |
@@ -173,6 +173,16 @@ assessed result. Lakshit to confirm he accepts this reading.
 
 ## 6. Decisions
 
+- D6 (2026-11-17, Lakshit): ACCEPTED the reading of the AI Hub runtime logs: the 60 adsprpc /
+  option-66 lines per runtime log are benign by differential control against doc 17 jobs
+  jp8r0klqg, j56me0knp, jp37vrymg; H1 gates on the compile log. Licence header naming BasicSR
+  (Apache-2.0) + Real-ESRGAN (BSD-3) accepted.
+- D7 (2026-11-17, Lakshit): phone timing. The doctor saves `qnn-net-run --help` and
+  `snpe-net-run --help` from the phone. If a runner offers a repeat / limit-output flag
+  (num_inferences, duration, keep_num_outputs or similar), the timing run uses it and a separate
+  1-input run supplies the output to pull; otherwise the list method (1 vs R+1 inputs, same
+  frame) is used and the ESRGAN number is labelled "includes writing each 3 MB output to phone
+  storage (upper bound)". VRWKV (150 KB output) needs no label.
 - D5 (2026-11-17): H1 is the compile log. AI Hub device runtime logs always carry the
   adsprpc 'Error' lines above (same in the accepted doc 17 runs); they are recorded, not gated.
 
