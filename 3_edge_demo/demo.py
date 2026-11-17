@@ -121,7 +121,7 @@ def render(R, imgs):
     def pval(d, key, unit="", nd=2):
         return fmt(d.get(key), unit, nd) if ph == "ok" and d else f"<span class='na'>{na}</span>"
 
-    s26e, s26v, d18 = REF["esrgan_s26"], REF["vrwkv_s26"], REF["vrwkv_15r_doc18"]
+    s26e, s26v, d18, a15 = REF["esrgan_s26"], REF["vrwkv_s26"], REF["vrwkv_15r_doc18"], REF["esrgan_15r_adi"]
     speedup = (eh["median_ms"] / ep["per_frame_ms"]) if ph == "ok" and ep.get("per_frame_ms") else None
     label = f"<div class='warn'>{html.escape(ep.get('label', ''))}</div>" if ph == "ok" and ep.get("label") else ""
     page = f"""<!DOCTYPE html><html><head><meta charset='utf-8'><title>MLEE edge demo {run['timestamp']}</title>
@@ -139,8 +139,8 @@ def render(R, imgs):
 {top5_rows(vh['top5'], vp.get('top5') if ph == 'ok' else na)}</table>
 <p class='src'>top-5 ImageNet-1k classes, softmax of the reattached classifier head (GAP + head.fc from the pretrained checkpoint)</p>
 <table>
-<tr><th>metric</th><th>phone NPU</th><th>host CPU</th><th>source</th></tr>
-<tr><td>per-frame time, NPU (differential, R={run['repeats']})</td><td class='num'>{pval(vp, 'per_frame_ms', ' ms')}</td><td class='num'>{fmt(vh['median_ms'], ' ms')} (median of {vh['n']})</td><td class='src'>this run</td></tr>
+<tr><th>metric</th><th>phone NPU</th><th>laptop CPU (onnxruntime, {run['host_cpu_threads']} threads)</th><th>source</th></tr>
+<tr><td>per-frame time (phone: differential, R={run['repeats']}; laptop: median)</td><td class='num'>{pval(vp, 'per_frame_ms', ' ms')}</td><td class='num'>{fmt(vh['median_ms'], ' ms')} (median of {vh['n']})</td><td class='src'>this run</td></tr>
 <tr><td>adb round trip, 1 frame (push-free, single call)</td><td class='num'>{pval(vp, 'round_trip_ms', ' ms', 0)}</td><td class='num'>-</td><td class='src'>this run</td></tr>
 <tr><td>cosine phone vs host FP32 features (mean over {vp.get('cosine_n', '-') if ph == 'ok' else '-'} outputs)</td><td class='num'>{pval(vp, 'cosine_mean', '', 6)}</td><td class='num'>1.000000</td><td class='src'>this run</td></tr>
 <tr><td>model size on the phone</td><td class='num'>{fmt(vp.get('asset_bytes', REF['model_sizes_bytes']['vrwkv_cumsum_fp16_htp.SM8845.bin']) / 1e6, ' MB')} ({html.escape(vp.get('file', 'vrwkv_cumsum_fp16_htp.SM8845.bin'))})</td><td class='num'>{fmt(REF['model_sizes_bytes']['vrwkv_tiny_cumsum.onnx'] / 1e6, ' MB')} (ONNX)</td><td class='src'>release / local file</td></tr>
@@ -162,10 +162,10 @@ def render(R, imgs):
 <tr><td>effective throughput</td><td class='num'>{pval(ep, 'gmac_per_s', ' GMAC/s', 0)}</td><td class='num'>{fmt(eh['gmac_per_s'], ' GMAC/s', 0)}</td><td class='src'>GMAC/frame / time</td></tr>
 <tr><td>PSNR phone vs host output</td><td class='num'>{pval(ep, 'psnr_db', ' dB')}</td><td class='num'>-</td><td class='src'>this run</td></tr>
 <tr><td>adb round trip, 1 frame</td><td class='num'>{pval(ep, 'round_trip_ms', ' ms', 0)}</td><td class='num'>-</td><td class='src'>this run</td></tr>
-<tr><td>model size on the phone</td><td class='num'>{fmt(ep.get('asset_bytes', REF['model_sizes_bytes']['esrgan_x4_128.dlc']) / 1e6, ' MB')} ({html.escape(ep.get('file', 'esrgan_x4_128.dlc'))})</td><td class='num'>{fmt(REF['model_sizes_bytes']['esrgan_x4_128.onnx'] / 1e6, ' MB')} (ONNX)</td><td class='src'>AI Hub compile jpr7xnneg / local</td></tr>
+<tr><td>model size on the phone</td><td class='num'>{fmt(ep.get('asset_bytes', REF['model_sizes_bytes']['esrgan_x4_128_htp.SM8845.bin']) / 1e6, ' MB')} ({html.escape(ep.get('file', 'esrgan_x4_128_htp.SM8845.bin'))})</td><td class='num'>{fmt(REF['model_sizes_bytes']['esrgan_x4_128.onnx'] / 1e6, ' MB')} (ONNX)</td><td class='src'>release edge-demo-esrgan-sm8845-2026-11-17 (qnn) or AI Hub compile jpr7xnneg (snpe) / local</td></tr>
 </table></div>
 
-<div class='panel foot'><h2>Reference, different chip, cloud: Qualcomm AI Hub, Samsung Galaxy S26 (SM8850, Hexagon v81)</h2>
+<div class='panel foot'><h2>Cloud reference, different chip: AI Hub Galaxy S26 (SM8850)</h2>
 <p class='warn'>These are NOT OnePlus 15R numbers. Same model files' graphs compiled by AI Hub with QAIRT 2.51 and run on a hosted Galaxy S26.</p>
 <table>
 <tr><th>model</th><th>fastest of 100 (AI Hub estimate)</th><th>median</th><th>layers on NPU</th><th>accuracy vs host</th><th>jobs / source</th></tr>
@@ -175,6 +175,8 @@ def render(R, imgs):
 <p class='src'>OnePlus 15R record for Vision-RWKV (docs/18, run B 2026-11-14): QNN fp16 {d18['fp16_qnn_mean_ms']} ms mean / {d18['fp16_qnn_p50_ms']} ms p50 per frame, cosine {d18['cosine_mean']} mean / {d18['cosine_min']} min, top-1 {d18['top1_50']}; SNPE FP32 {d18['fp32_snpe_mean_ms']} ms.
 Laptop CPU ESRGAN record (PLAN.md P1): {REF['host_cpu_esrgan_p1']['mean_ms']} ms mean. Timing method on the phone: host wall clock around single adb calls, differential (T(R+1) - T(1)) / R, runtime-reported profiles saved for later extraction.</p>
 </div>
+<div class='panel foot'><h2>Earlier 15R run (Aditya, 17 Nov, release {html.escape(a15['release'])})</h2>
+<p>Real-ESRGAN x4 on the OnePlus 15R with the same SM8845 context binary: about <b>{a15['ms_per_frame_approx']} ms/frame</b>, PSNR vs host <b>{a15['psnr_vs_host_db']['kodim23']:.2f} / {a15['psnr_vs_host_db']['kodim19']:.2f} dB</b> (kodim23 / kodim19). <span class='src'>{html.escape(a15['source'])}</span></p></div>
 <p class='src'>results.json next to this page holds every number with its source. Branch demo/edge-showcase, 3_edge_demo/demo.py.</p>
 </body></html>"""
     return page

@@ -3,29 +3,66 @@
   "aihub_device": "Samsung Galaxy S26 (SM8850, Hexagon v81), QAIRT 2.51.0.260929181845, fp16 HTP (--qnn_options default_graph_htp_precision=FLOAT16)",
   "esrgan_s26": {
     "source": "3_edge_demo/PLAN.md section 5, AI Hub jobs j578o79rp and jglqw1x8p (2026-11-17)",
-    "jobs": ["j578o79rp", "jglqw1x8p"],
-    "estimated_ms_min_of_100": [25.740, 25.809],
-    "median_ms": [29.93, 29.6215],
-    "mean_ms": [29.66577, 29.42149],
+    "jobs": [
+      "j578o79rp",
+      "jglqw1x8p"
+    ],
+    "estimated_ms_min_of_100": [
+      25.74,
+      25.809
+    ],
+    "median_ms": [
+      29.93,
+      29.6215
+    ],
+    "mean_ms": [
+      29.66577,
+      29.42149
+    ],
     "layers_npu": "1028/1028",
-    "psnr_vs_host_db": {"kodim23": 69.16, "kodim19": 68.34, "kodim05": 68.88, "job": "j560od705"}
+    "psnr_vs_host_db": {
+      "kodim23": 69.16,
+      "kodim19": 68.34,
+      "kodim05": 68.88,
+      "job": "j560od705"
+    }
   },
   "vrwkv_s26": {
     "source": "docs/17-aihub-cloud-track.md Phase 2 (Gate G2), AI Hub jobs jp8r0klqg and j56me0knp (2026-10-24)",
-    "jobs": ["jp8r0klqg", "j56me0knp"],
-    "estimated_ms_min_of_100": [4.763, 4.751],
-    "median_ms": [4.784, 4.78],
+    "jobs": [
+      "jp8r0klqg",
+      "j56me0knp"
+    ],
+    "estimated_ms_min_of_100": [
+      4.763,
+      4.751
+    ],
+    "median_ms": [
+      4.784,
+      4.78
+    ],
     "layers_npu": "2462/2462",
-    "device_cosine_vs_host": {"mean": 0.999995, "min": 0.999981, "job": "jp37vrymg", "frames": 50}
+    "device_cosine_vs_host": {
+      "mean": 0.999995,
+      "min": 0.999981,
+      "job": "jp37vrymg",
+      "frames": 50
+    }
   },
   "vrwkv_15r_doc18": {
     "source": "docs/18-qnn-fp16-device-results.md section 3 (OnePlus 15R, SM8845, run B 2026-11-14)",
-    "fp16_qnn_mean_ms": 26.66, "fp16_qnn_p50_ms": 26.59, "fp32_snpe_mean_ms": 62.68,
-    "cosine_mean": 0.999995, "cosine_min": 0.999980, "top1_50": "33/50"
+    "fp16_qnn_mean_ms": 26.66,
+    "fp16_qnn_p50_ms": 26.59,
+    "fp32_snpe_mean_ms": 62.68,
+    "cosine_mean": 0.999995,
+    "cosine_min": 0.99998,
+    "top1_50": "33/50"
   },
   "host_cpu_esrgan_p1": {
     "source": "3_edge_demo/PLAN.md section 4 (laptop i7-13645HX, 20 logical CPUs, ORT 1.30.0, 2026-11-17)",
-    "mean_ms": 1400.8, "median_ms": 1393.9, "gmac_per_frame": 293.7135
+    "mean_ms": 1400.8,
+    "median_ms": 1393.9,
+    "gmac_per_frame": 293.7135
   },
   "model_sizes_bytes": {
     "vrwkv_cumsum_fp16_htp.SM8845.bin": 26734592,
@@ -33,6 +70,16 @@
     "vrwkv_tiny_cumsum.onnx": 24981043,
     "esrgan_x4_128.dlc": 67748288,
     "esrgan_x4_128.onnx": 67116016,
-    "source": "release mlee-s1-artifacts-2026-11-14 / AI Hub compile jpr7xnneg / local files"
+    "source": "release mlee-s1-artifacts-2026-11-14 / AI Hub compile jpr7xnneg / local files",
+    "esrgan_x4_128_htp.SM8845.bin": 38432768
+  },
+  "esrgan_15r_adi": {
+    "source": "3_edge_demo/HANDOFF_FROM_ADI.md section 4; release edge-demo-esrgan-sm8845-2026-11-17 (Aditya, 2026-11-17, OnePlus 15R, QNN fp16 context binary esrgan_x4_128_htp.SM8845.bin)",
+    "release": "edge-demo-esrgan-sm8845-2026-11-17",
+    "ms_per_frame_approx": 300,
+    "psnr_vs_host_db": {
+      "kodim23": 69.18,
+      "kodim19": 68.42
+    }
   }
 }
