@@ -103,7 +103,8 @@ h1{margin:0 0 4px} .sub{color:#555;margin-bottom:18px}
 .panel{background:#fff;border:1px solid #d9dde3;border-radius:10px;padding:18px 22px;margin-bottom:22px}
 .panel h2{margin:0 0 12px;font-size:1.35em} .row{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
 figure{margin:0;text-align:center} figcaption{font-size:.85em;color:#555;margin-top:4px}
-img.sq{width:320px;height:320px;image-rendering:pixelated;border:1px solid #ccc}
+.strip{display:flex;gap:1.3%;flex-wrap:nowrap;align-items:flex-start} .strip figure{width:24%}
+img.sq{width:100%;height:auto;aspect-ratio:1/1;image-rendering:pixelated;border:1px solid #ccc}
 img.sm{width:224px;height:224px;border:1px solid #ccc}
 table{border-collapse:collapse;font-size:.95em} th,td{border:1px solid #d9dde3;padding:5px 10px;text-align:left}
 th{background:#eef1f5} td.num{text-align:right;font-variant-numeric:tabular-nums} td.na{color:#888;font-style:italic}
@@ -123,13 +124,15 @@ def render(R, imgs):
         return fmt(d.get(key), unit, nd) if ph == "ok" and d else f"<span class='na'>{na}</span>"
 
     s26e, s26v, d18, a15 = REF["esrgan_s26"], REF["vrwkv_s26"], REF["vrwkv_15r_doc18"], REF["esrgan_15r_adi"]
+    n_out = vp.get("cosine_n") if ph == "ok" else None
+    cos_n = f"{n_out} output{'' if n_out == 1 else 's'}" if isinstance(n_out, int) else "- outputs"
     speedup = (eh["median_ms"] / ep["per_frame_ms"]) if ph == "ok" and ep.get("per_frame_ms") else None
     label = f"<div class='warn'>{html.escape(ep.get('label', ''))}</div>" if ph == "ok" and ep.get("label") else ""
     page = f"""<!DOCTYPE html><html><head><meta charset='utf-8'><title>MLEE edge demo {run['timestamp']}</title>
 <style>{CSS}</style></head><body>
 <h1>Vision-RWKV on the Hexagon NPU: live demo</h1>
 <div class='sub'>Device: <b>{html.escape(run['device_line'])}</b> &nbsp;|&nbsp; {html.escape(QAIRT)} &nbsp;|&nbsp; {run['timestamp']}
-&nbsp;|&nbsp; engine: {run['engine']}{' (dry run)' if run['dry_run'] else ''} &nbsp;|&nbsp; input: {html.escape(run['image'])}
+&nbsp;|&nbsp; engine: {run['engine']}{' (dry run)' if run['dry_run'] else ''} &nbsp;|&nbsp; input: {html.escape(Path(run['image']).name)}
 &nbsp;|&nbsp; host: {html.escape(run['host_cpu'])}</div>
 
 <div class='panel'><h2>Our model: Vision-RWKV-Tiny (MLEE project)</h2>
@@ -139,17 +142,18 @@ def render(R, imgs):
 <table><tr><th colspan='2'>host FP32 (onnxruntime CPU)</th><th colspan='2'>phone NPU ({html.escape(vp.get('route', 'qnn/snpe'))})</th></tr>
 {top5_rows(vh['top5'], vp.get('top5') if ph == 'ok' else na)}</table>
 <p class='src'>top-5 ImageNet-1k classes, softmax of the reattached classifier head (GAP + head.fc from the pretrained checkpoint)</p>
-<table>
+</div></div>
+<table style='margin-top:12px'>
 <tr><th>metric</th><th>phone NPU</th><th>laptop CPU (onnxruntime, {run['host_cpu_threads']} threads)</th><th>source</th></tr>
 <tr><td>per-frame time (phone: differential, R={run['repeats']}; laptop: median)</td><td class='num'>{pval(vp, 'per_frame_ms', ' ms')}</td><td class='num'>{fmt(vh['median_ms'], ' ms')} (median of {vh['n']})</td><td class='src'>this run</td></tr>
 <tr><td>adb round trip, 1 frame (push-free, single call)</td><td class='num'>{pval(vp, 'round_trip_ms', ' ms', 0)}</td><td class='num'>-</td><td class='src'>this run</td></tr>
-<tr><td>cosine phone vs host FP32 features (mean over {vp.get('cosine_n', '-') if ph == 'ok' else '-'} outputs)</td><td class='num'>{pval(vp, 'cosine_mean', '', 6)}</td><td class='num'>1.000000</td><td class='src'>this run</td></tr>
+<tr><td>cosine phone vs host FP32 features (mean over {cos_n})</td><td class='num'>{pval(vp, 'cosine_mean', '', 6)}</td><td class='num'>-</td><td class='src'>this run</td></tr>
 <tr><td>model size on the phone</td><td class='num'>{fmt(vp.get('asset_bytes', REF['model_sizes_bytes']['vrwkv_cumsum_fp16_htp.SM8845.bin']) / 1e6, ' MB')} ({html.escape(vp.get('file', 'vrwkv_cumsum_fp16_htp.SM8845.bin'))})</td><td class='num'>{fmt(REF['model_sizes_bytes']['vrwkv_tiny_cumsum.onnx'] / 1e6, ' MB')} (ONNX)</td><td class='src'>release / local file</td></tr>
 <tr><td>graph</td><td colspan='2'>cumsum Bi-WKV graph, 2,288 ONNX ops, fp16 HTP context binary (QNN) or FP32 DLC (SNPE)</td><td class='src'>docs/14, docs/18</td></tr>
-</table></div></div></div>
+</table></div>
 
 <div class='panel'><h2>Heavy showcase: Real-ESRGAN x4 (RRDBNet, 16.7 M params)</h2>
-<div class='row'>
+<div class='strip'>
 <figure><img class='sq' src='{imgs['esrgan_in']}'><figcaption>input 128x128 (shown x4 nearest)</figcaption></figure>
 <figure><img class='sq' src='{imgs['esrgan_phone']}'><figcaption>phone NPU output 512x512{'' if ph == 'ok' else ' (' + na + ')'}</figcaption></figure>
 <figure><img class='sq' src='{imgs['esrgan_host']}'><figcaption>host CPU output 512x512 (reference)</figcaption></figure>

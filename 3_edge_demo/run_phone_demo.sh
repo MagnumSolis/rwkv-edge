@@ -5,7 +5,7 @@
 #   bash 3_edge_demo/run_phone_demo.sh              # phone on USB, conda env esrgan active
 #   bash 3_edge_demo/run_phone_demo.sh --dry-run    # no device: prints and validates every adb command
 #
-# Env overrides: REPEATS (phone R, default 20), HOST_REPEATS (laptop reference runs, default 3),
+# Env overrides: REPEATS (phone R, default 20), HOST_REPEATS (laptop reference runs, default 5),
 # IMAGES (default ~/rwkv-work/esrgan/images), LAST (image of the final page, default kodim23_512.png),
 # PY (python, default python), ADB (adb path, else auto). Stops at the first failure (set -e;
 # demo.py exits 1 on any phone STOP). Device dir /data/local/tmp/qnn/edge_demo only.
@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="${PY:-python}"
 R="${REPEATS:-20}"
-HR="${HOST_REPEATS:-3}"
+HR="${HOST_REPEATS:-5}"
 IMG="${IMAGES:-$HOME/rwkv-work/esrgan/images}"
 LAST="${LAST:-$IMG/kodim23_512.png}"
 DRY=""; OPEN="--open"
