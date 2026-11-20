@@ -3,12 +3,13 @@
 %%  Built on the course template MLEE_Poster_Template.tex (tikzposter, A0
 %%  portrait). Print: 1 colour copy scaled to A3 (fit to page).
 %%  Build : pdflatex poster.tex  (run twice; xelatex / lualatex also work)
-%%  Needs : bits_logo.png, dept_logo.jpg (this folder) and
+%%  Needs : bits_logo.png, dept_logo_card.png (dept logo on a white card) and
 %%          ../figs/{pipeline,pareto,cosine}.png (scripts/*.py render them).
 %%  Every number traces to docs/14-final-results.md; the dispatch
 %%  arithmetic (21 us/op, 48 ms, 900 ops, 19 ms) to docs/10, Oct 23 entry;
 %%  the QNN row, top-1 and byte-identity to docs/18 (Nov 14 device run).
-%%  Placeholders still to fill: [TEAM ID], [contact email].
+%%  Content matches the submitted version (Lakshit, Nov 20) plus review fixes.
+%%  Live Demo numbers: 3_edge_demo/PLAN.md section 7, P5 results (branch demo/edge-showcase).
 %% =====================================================================
 \documentclass[30pt, a0paper, portrait, margin=0mm, innermargin=15mm,
                blockverticalspace=15mm, colspace=15mm, subcolspace=8mm]{tikzposter}
@@ -41,7 +42,7 @@
 %  FILE NAMES
 % ---------------------------------------------------------------------
 \newcommand{\bitslogofile}{bits_logo.png}
-\newcommand{\sidelogofile}{dept_logo.jpg}
+\newcommand{\sidelogofile}{dept_logo_card.png}
 \newcommand{\figdir}{../figs/}
 
 % ---------------------------------------------------------------------
@@ -53,6 +54,7 @@
 \definecolor{guidegrey}{HTML}{5F5F5F}
 \definecolor{passgreen}{HTML}{0CA30C}
 \definecolor{missred}{HTML}{D03B3B}
+\definecolor{nearorange}{HTML}{D9731A}
 
 \definecolorstyle{BITSStyle}{
   \colorlet{colorOne}{bitsnavy}
@@ -110,6 +112,9 @@
 \newcommand{\figcap}[1]{{\par\centering\small\itshape #1\par}\vspace{4mm}}
 \newcommand{\PASS}[1]{\textcolor{passgreen}{\textbf{#1}}}
 \newcommand{\MISS}[1]{\textcolor{missred}{\textbf{#1}}}
+\newcommand{\NEAR}[1]{\textcolor{nearorange}{\textbf{#1}}}
+% Department logo: navy text on transparency, pre-rendered onto a white rounded card
+% (dept_logo_card.png) so it reads on the navy title bar.
 
 \setlist[itemize]{leftmargin=1.2em, itemsep=2pt, topsep=2pt, parsep=0pt}
 \setlist[enumerate]{leftmargin=1.5em, itemsep=2pt, topsep=2pt, parsep=0pt}
@@ -117,8 +122,8 @@
 % ---------------------------------------------------------------------
 %  TITLE, TEAM, AFFILIATION
 % ---------------------------------------------------------------------
-\title{Mixed-Precision Vision-RWKV on a Smartphone NPU: Precision Saves Accuracy, Op Count Decides Latency}
-\author{Aditya Pradhan \;\textbullet\; Lakshit Tanwar \;\;|\;\; Team [TEAM ID]}
+\title{Quantizing Vision-RWKV for Real-Time Edge Inference on Mobile NPUs}
+\author{Lakshit Tanwar (2024A3PS0388P) \;\textbullet\; Aditya Pradhan (2024A3PS0386P)}
 \institute{Department of Electrical and Electronics Engineering, BITS Pilani, Pilani Campus
            \;\textbullet\; MLEE \;\textbullet\; Instructor: Prof.\ Ritesh Vyas \;\textbullet\; Semester I, 2026--27}
 
@@ -129,7 +134,7 @@
     \logoslot{\bitslogofile}{[ BITS Pilani\\logo here ]}
   \end{minipage}%
   \begin{minipage}[c]{0.66\linewidth}\centering\color{titlefgcolor}
-    {\bfseries\fontsize{52}{62}\selectfont Mixed-Precision Vision-RWKV on a Smartphone NPU:\\ Precision Saves Accuracy, Op Count Decides Latency\par}
+    {\bfseries\fontsize{60}{72}\selectfont Quantizing Vision-RWKV for Real-Time\\ Edge Inference on Mobile NPUs\par}
     \vspace{1.0em}
     {\fontsize{36}{44}\selectfont \@author \par}
     \vspace{0.6em}
@@ -149,11 +154,10 @@
 \column{0.5}
 
 \block{Summary}{
-  We quantized Vision-RWKV-Tiny, a linear-complexity vision backbone, and ran it bare-metal on
-  the Hexagon NPU of a OnePlus 15R. Naive INT8 collapses the recurrent state (cosine
-  \MISS{0.063}); keeping every activation at 16 bits with INT8 weights restores it to \PASS{0.9968} at
-  \textbf{7.78 MB (−85\%)}. A cumsum reformulation cut latency \textbf{8.1×} to 64.5 ms; one QNN
-  context binary then removed per-op dispatch: \textbf{26.7 ms}.
+  We quantized Vision-RWKV-Tiny and ran it on the Hexagon NPU of a OnePlus 15R. Naive INT8
+  collapses the recurrent state (cosine \MISS{0.283} and \MISS{0.063}); INT8 weights with 16-bit
+  activations restore \PASS{0.9968} at \textbf{7.78 MB (−85\%)}. A cumsum rewrite cut latency from
+  521.0 to 64.5 ms, and running the graph as one QNN context binary reached \textbf{26.7~ms}.
 }
 
 \block{Introduction and Objectives}{
@@ -161,7 +165,7 @@
   image size and that fits the integer NPU of a phone.
   \vspace{3mm}
 
-  \textbf{Objectives} (set in October):
+  \textbf{Objectives} (set in October 2026):
   \begin{itemize}
     \item Cosine similarity, quantized vs FP32, measured on the NPU: ≥ 0.98
     \item Memory reduction ≈ 75\%
@@ -188,8 +192,8 @@
     \item \textbf{Reformulate:} the Bi-WKV scan is an exponentially weighted prefix sum, so 196
           sequential steps become chunk-16 cumsums: 23,007 → 2,288 ops, bit-exact.
     \item \textbf{Allocate precision:} INT8 weights, INT16 for all activations, so the recurrent state never passes an 8-bit checkpoint; 200 real calibration frames.
-    \item \textbf{Deploy:} quantized DLCs on SNPE-HTP (QNN crashes on them); the FP32 graph
-          also as one QNN fp16 context binary.
+    \item \textbf{Deploy:} quantized models on SNPE (the QNN route crashes on them); the FP32
+          graph also as one QNN fp16 context binary.
   \end{enumerate}
 }
 
@@ -214,7 +218,7 @@
   \begin{itemize}
     \item \textbf{Restaurant view of latency:} the kitchen (HTP vector units) is fast and the waiter is
           slow. Each op is one trip at ≈21 µs; 2,288 trips ≈ 48 ms of the 64.5 ms.
-    \item Cheaper ingredients do not shorten the walk: precision ≤ 12\%, 10× fewer ops 8.1×.
+    \item Cheaper ingredients do not shorten the walk: lower precision saved ≤ 12\%; 10× fewer ops gave 8.1×.
     \item \textbf{Proof:} hand over the whole order at once (QNN): same bits, 62.7 → 26.7 ms.
     \item \textbf{Limitation:} quantized is 1.8× slower than FP32 (no 16-bit HTP runtime flavor), so
           quantization delivers memory, not speed, on this SDK.
@@ -241,8 +245,8 @@
     \bottomrule
   \end{tabular}
   \end{center}
-  \figcap{Table 1: All variants measured on the NPU. *Invalid (8-bit flavor). $^\dagger$QNN context binary (fp16 math); others SNPE.
-  Device top-1: 33/50 for FP32, mixed and QNN, same class as FP32 on 50/50.}
+  \figcap{Table 1: All variants on the Hexagon v81 NPU, 50 frames each; ms = mean latency per frame. *Invalid (ran on the 8-bit
+  path). $^\dagger$QNN context binary (fp16 math); others SNPE. Device top-1: 33/50 for FP32, mixed and QNN, same class as FP32 on 50/50.}
 
   \figslot{\figdir cosine.png}{0.97\linewidth}{15cm}{cosine.png missing: run scripts/method\_figs.py}
   \figcap{Figure 2: Precision allocation, not INT8 avoidance, keeps the recurrence intact.}
@@ -253,10 +257,17 @@
 
 \block{Conclusion and Future Work}{
   \begin{itemize}
-    \item Cosine \PASS{0.9968 (≥ 0.98)} and memory \PASS{−85\%} passed; latency \MISS{26.7 ms} is a near miss (target 25 ms), cause measured.
-    \item Q-shift chains (≈900 ops) are the next fusion target on the QNN route, ≈1.7 ms from 25 ms.
-    \item \textbf{Future work:} Q-shift and WKV fusion; a trajectory head trained with HOFAR's
-          second-order supervision [3].
+    \item Cosine \PASS{0.9968 (≥ 0.98)} and memory \PASS{−85\%} passed; latency \NEAR{26.7 ms} is a near miss (target 25 ms), cause measured.
+    \item Precision allocation decides accuracy; op count and runtime dispatch decide latency.
+    \item \textbf{Future work:} fold the Q-shift (≈900 ops) into the scan to get below 25 ms; re-test 16-bit
+          runtime support on a newer QAIRT; a trajectory head trained with HOFAR's second-order supervision [9].
+  \end{itemize}
+}
+
+\block{Live Demo (OnePlus 15R, 17 Nov run)}{
+  \begin{itemize}
+    \item \textbf{Vision-RWKV:} 28.1 to 30.8 ms/frame on the NPU, cosine 0.999998 vs laptop FP32, same top-1 class.
+    \item \textbf{Real-ESRGAN ×4 (heavy model):} 294 to 303 ms on the NPU vs ≈1.2 s on a 16-thread laptop CPU (≈4×), PSNR 68.4 to 69.2 dB vs host.
   \end{itemize}
 }
 
@@ -264,17 +275,18 @@
 \subcolumn{0.62}
 \block{References}{
   {\small
-  \begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em]
-    \item Y. Duan \emph{et al.}, ``Vision-RWKV: Efficient and scalable visual perception with RWKV-like architectures,'' in \emph{Proc.\ ICLR}, 2025, arXiv:2403.02308.
-    \item ``RWKVQuant: Quantizing the RWKV family with proxy guided hybrid of scalar and vector quantization,'' arXiv:2505.03803, 2025.
-    \item ``HOFAR: High-order augmentation of flow autoregressive transformers,'' arXiv:2503.08032, 2025.
-  \end{enumerate}}
+  \begin{description}[leftmargin=2.2em, labelwidth=1.8em, labelsep=0.4em, itemsep=2pt]
+    \item[{[1]}] Y. Duan \emph{et al.}, ``Vision-RWKV: Efficient and scalable visual perception with RWKV-like architectures,'' in \emph{Proc.\ ICLR}, 2025, arXiv:2403.02308.
+    \item[{[2]}] C. Xu \emph{et al.}, ``RWKVQuant: Quantizing the RWKV family with proxy guided hybrid of scalar and vector quantization,'' arXiv:2505.03803, 2025.
+    \item[{[9]}] Y. Liang \emph{et al.}, ``HOFAR: High-order augmentation of flow autoregressive transformers,'' arXiv:2503.08032, 2025.
+  \end{description}
+  Numbering as in the report.}
 }
 \subcolumn{0.38}
 \block{Report and Code}{
-  {\small Code and full results:\\ github.com/MagnumSolis/rwkv-edge\\[2mm]
-  Contact: [contact email]\\
-  Thanks: Prof.\ Ritesh Vyas}
+  {\small\raggedright Code and full results:\\ github.com/MagnumSolis/rwkv-edge\\
+  (private; access on request)\\[4mm]
+  Acknowledgements:\\ Prof.\ Ritesh Vyas\par}
 }
 \end{subcolumns}
 
