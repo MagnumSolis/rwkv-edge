@@ -254,6 +254,27 @@ the release carries full-page screenshots of both final pages (`page_take1_kodim
 
 ## 6. Decisions
 
+- D10 (2026-11-24): video demo on branch `demo/video` (`video_demo.py`, `run_video_demo.sh`,
+  `engines/video_phone.py`, `video_page.py`, `make_test_clip.py`, gates `gates/v_video_gates.py`).
+  - **One call per clip:** N distinct NHWC raws plus a distinct-entry list go to the phone in ONE
+    directory push. One 30 s check confirms that list.txt and N raws landed (A6). Then ONE
+    qnn-net-run call and ONE pull follow. The image demo's `validate_list` and `PhoneEngine` are
+    unchanged.
+  - **adb:** every call uses `-s SERIAL` with a 30 / 60 / 180 s timeout. The binary is pushed only
+    if the phone copy's size + sha256 differ, or if that check is unavailable (A4).
+  - **Timing rule:** per-frame NPU ms comes from the runtime's own profile
+    (`latency_stats.py::qnn` on the qnn-profile-viewer CSV) only when it gives exactly N rows.
+    Otherwise it is (call wall time) / N, labelled "wall-clock incl. overhead, runtime timer
+    unavailable". The two are never mixed. Frame 0 is the warm-up: it is marked, excluded from
+    mean / median / p95, fps and the budget count, and kept as `warmup_ms` (A2).
+  - **Dry run:** no device calls. Phone features are host features + 1e-3 relative noise (seed 0).
+    NPU times come from the Nov 14 fixture `eval_run_20261114_015513/fp16_qnn_profile.csv`, cycled
+    when N > 50 and labelled so (A1). Every section of a dry-run page shows a DRY RUN banner.
+  - **Cleanup:** `--cleanup` removes `/data/local/tmp/qnn/edge_demo` only. Each live run removes its
+    own `video_<ts>` dir after the pull.
+  - **Offline gates on Lakshit's WSL laptop (2026-11-24):** V0 and V6 (image dry run unchanged, 47
+    adb commands identical), V1 to V5 all PASS. The live run is not yet done (needs the 15R).
+
 - D9 (2026-11-17): SNPE diagnostic (`RESULTS_15R_RUN_FROM_ADI.md` step 5, run dir
   20261117_175337, kodim23). The AI Hub DLC through `snpe-net-run --use_dsp` runs at
   **162.95 ms/frame** (upper bound: list mode, each 3.1 MB output written to phone storage) vs

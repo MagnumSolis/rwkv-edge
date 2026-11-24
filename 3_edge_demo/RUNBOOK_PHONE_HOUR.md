@@ -78,3 +78,111 @@ VRWKV sanity on 5 bench frames (step 14-22), run in `esrgan` env from `~/rwkv-ed
 
 If `adb devices` shows `unauthorized`: unlock the phone, accept the dialog, rerun. If it shows
 nothing: try another cable/port, `$ADB kill-server && $ADB devices`.
+
+## Video demo (for Aditya, native Ubuntu + OnePlus 15R)
+
+Added 2026-11-24 on branch `demo/video` (decision D10 in PLAN.md). A 2 s, 30 fps clip (60 frames)
+goes through Vision-RWKV on the laptop (FP32) and on the 15R NPU in ONE `qnn-net-run` call. One
+offline page shows a player with the phone and laptop labels, a filmstrip, cosine and NPU ms per frame
+against the 33.3 ms budget, and summary cards. The image demo above is unchanged and stays the fallback.
+
+### 1. Set up once (laptop, no phone needed, about 5 min)
+
+    cd ~/rwkv-edge && git fetch && git switch demo/video && git pull
+    conda activate esrgan
+    pip install imageio imageio-ffmpeg          # reads/writes mp4; skip it and use FRAMES_DIR below if pip is not possible
+    python 3_edge_demo/make_test_clip.py --png-dir ~/rwkv-work/demo_assets/clips/parrot_frames
+    bash 3_edge_demo/run_video_demo.sh --dry-run
+
+The clip lands in `~/rwkv-work/demo_assets/clips/parrot_pan_30fps.mp4`, a slow pan over the Kodak
+macaws. The same 60 frames are also written as PNGs in `parrot_frames/`. The dry run makes no device
+calls. It prints the 11 adb commands the live run will issue and writes a page with a purple
+"DRY RUN - SIMULATED PHONE" banner on every section. Expect `agreement 60/60`, NPU mean about
+26.6 ms and `exit 0`. Those numbers are simulated from the Nov 14 profile, not measured.
+
+For the real per-frame NPU timer, the laptop needs `qnn-profile-viewer`. It is found automatically
+in `~/qnn/qairt/2.51.0.260929/bin/x86_64-linux-clang/`, or via `$QNN_SDK_ROOT` / `$QAIRT_SDK_ROOT`.
+Without it, the page says "wall-clock incl. overhead, runtime timer unavailable".
+
+### 2. Before the live run (phone and screen)
+
+- Close other apps on the phone. Keep it plugged in, with the screen on and unlocked. Use
+  Developer options > Stay awake, and turn battery saver off.
+- `adb devices -l` must show the 15R as `device`. Note its serial. If more than one device is listed,
+  the demo refuses to run until you pass the serial.
+- Before screen-recording, put the BROWSER window in front. The 17 Nov recording showed only the
+  terminal because the page opened behind it. Start the recording, then run the command.
+
+### 3. Live run (wall time not measured yet; the dry run takes about 4 s here)
+
+    ADB_SERIAL=<serial> bash 3_edge_demo/run_video_demo.sh
+    # your own clip:   CLIP=~/my_clip.mp4 ADB_SERIAL=<serial> bash 3_edge_demo/run_video_demo.sh
+    # without ffmpeg:  FRAMES_DIR=~/rwkv-work/demo_assets/clips/parrot_frames ADB_SERIAL=<serial> bash 3_edge_demo/run_video_demo.sh
+    # fewer frames:    N=50 ADB_SERIAL=<serial> bash 3_edge_demo/run_video_demo.sh
+
+The page opens with `xdg-open`, and its path is printed:
+`~/rwkv-work/demo_out/video_<ts>/index.html`. Next to it are `results.json` (every number shown),
+`thumbs/` and `phone/pull/` (Result_i outputs, `run.log`, `qnn-profiling-data_0.log`, and
+`fp16_qnn_profile.csv` if the viewer ran).
+
+To rebuild a page later without the phone:
+
+    python 3_edge_demo/video_demo.py --from-run ~/rwkv-work/demo_out/video_<ts> --open
+
+The adb sequence of one live run (S = serial, R = /data/local/tmp/qnn/edge_demo/video_<ts>):
+
+1. `adb -s S get-state` (or `adb devices -l` when no serial is given).
+2. `getprop ro.soc.model`, then `ls` of the QNN runtime in `/data/local/tmp/qnn/eval` (read-only).
+3. Remote size + sha256 of the context binary. It is pushed only if the phone copy differs.
+4. ONE push of the inputs folder: N raws + list.txt.
+5. One check that `R/inputs/list.txt` and N `frame_*.raw` are there.
+6. ONE `qnn-net-run` call over the N frames.
+7. ONE pull of `R/out`, plus `run.log`.
+8. `rm -rf R`. The binary stays in `edge_demo/` for the next run.
+
+Every call carries `-s S`, with a timeout of 30, 60 or 180 s.
+
+### 4. What a good live run looks like
+
+| Item | Expected | Where it comes from |
+|---|---|---|
+| Timing method line | `runtime timer: qnn-net-run NetRun per-execute time` | profile viewer found |
+| NPU per frame (mean, warm-up excluded) | about 26 to 31 ms | docs/18 NetRun 26.66 ms; image demo 28.1 to 30.8 ms (17 Nov) |
+| Frames within 33.3 ms | most or all of N-1 | same |
+| Cosine phone vs laptop | about 0.99999 (min >= 0.99998) | docs/18: mean 0.999995, min 0.999980 |
+| Top-1 agreement | N/N (60/60) | docs/18: 50/50 agreement |
+| Label changes on the parrot clip | 0 (laptop: macaw on 60/60 frames, measured here) | this branch, dry run |
+| Warm-up frame 0 | a few ms slower, marked amber, excluded | Nov 14 profile: 29.08 ms |
+| adb overhead card | push, one call, pull in ms; NOT NPU time | this run |
+
+### 5. If something fails
+
+Copy the verbatim `[phone] STOP:` message first, then act:
+
+| Message | Meaning | What to do |
+|---|---|---|
+| `cannot write mp4` / `No module named 'imageio'` | imageio-ffmpeg is not installed | `pip install imageio imageio-ffmpeg`, or use `FRAMES_DIR=...parrot_frames` |
+| `more than one device attached: [...]` | two phones or an emulator are attached | `ADB_SERIAL=<serial>` (or `--serial`) |
+| `no usable device` / `unauthorized` | phone locked or USB debugging not accepted | unlock, accept the dialog, `adb kill-server && adb devices -l` |
+| `ro.soc.model is '...', expected SM8845` | wrong phone | use the 15R |
+| `QNN runtime incomplete in /data/local/tmp/qnn/eval` | runtime libs gone | push them as in "What the doctor needs to find" above; the image demo needs them too |
+| `remote check unavailable, pushing binary` | the phone has no `stat` / `sha256sum` | not an error: the binary is pushed (26.7 MB) and the run goes on |
+| `pushed inputs not where qnn-net-run expects them` + an `ls -R` listing | the input folder push landed somewhere else (for example nested as `inputs/inputs`) or files are missing (check A6) | send the message and listing to Lakshit; fall back to the image demo |
+| `qnn-net-run over N frames ... failed` + `run.log tail` | the runner failed on the phone | retry once with `N=50` (the Nov 14 run used 50 frames); else fall back |
+| `adb timed out after 180 s` | USB stalled | replug the cable, retry once |
+| Timing line says `wall-clock incl. overhead, runtime timer unavailable` | no qnn-profile-viewer, or it failed | the page is still valid but labelled; `export QNN_SDK_ROOT=~/qnn/qairt/2.51.0.260929` then `--from-run` (re-reads the profile) |
+
+**Fallback (the image demo, unchanged, tested 17 Nov):**
+
+    bash 3_edge_demo/run_phone_demo.sh
+    # VRWKV only, one image:
+    python 3_edge_demo/demo.py --image ~/rwkv-work/esrgan/images/kodim23_512.png --engine phone --models vrwkv --open
+
+### 6. Cleanup (after the session)
+
+    python 3_edge_demo/video_demo.py --cleanup --serial <serial>
+
+This removes `/data/local/tmp/qnn/edge_demo` only. That is the video and image demos' scratch dir,
+and the image demo re-pushes its binary when needed. `eval`, `demo` and everything else are never
+touched. `/data/local/tmp/edge_demo_adi` (about 160 MB, 17 Nov) is still yours to remove by hand.
+Commit nothing from the run: pages, clips, raws and outputs stay out of git.
