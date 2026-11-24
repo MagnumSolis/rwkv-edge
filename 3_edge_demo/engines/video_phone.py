@@ -6,7 +6,8 @@ unchanged). Differences:
   the only call without -s is `adb devices -l`, which is how the serial is chosen;
 - the input list holds N DISTINCT raw files (precedent: scripts/demo_device.sh, 50 frames,
   Nov 14), validated by validate_distinct_list (the image demo's validate_list is untouched);
-- inputs go to the phone as ONE directory push, outputs come back as ONE directory pull;
+- inputs go to the phone as ONE directory push, followed by one check that list.txt and N raws
+  landed in <run dir>/inputs (else STOP showing what is there); outputs come back as ONE pull;
 - the context binary is pushed only if the phone copy's size + sha256 differ (or cannot be
   checked: amendment A4, "remote check unavailable, pushing binary");
 - per-frame NPU time comes from the runtime's own profile when qnn-profile-viewer is available
@@ -73,6 +74,21 @@ def parse_remote_check(text, want_bytes, want_sha):
     if size is None or sha is None:
         return "unavailable"
     return "match" if (size == want_bytes and sha == want_sha) else "mismatch"
+
+
+def parse_push_check(text, n):
+    """Output of the A6 post-push check ('LIST_OK'/'LIST_MISSING' line, then the frame_*.raw count)
+    -> (ok, reason)."""
+    lines = [ln.strip() for ln in text.replace("\r", "").splitlines() if ln.strip()]
+    has_list = "LIST_OK" in lines
+    count = next((int(ln) for ln in lines if ln.isdigit()), None)
+    if not has_list:
+        return False, "list.txt missing in the inputs dir"
+    if count is None:
+        return False, f"could not count frame_*.raw (output: {text.strip()[:120]!r})"
+    if count != n:
+        return False, f"{count} frame_*.raw files on the phone, expected {n}"
+    return True, "ok"
 
 
 def validate_distinct_list(path, asset, n, dev_inputs_dir, local_dir):
@@ -336,6 +352,25 @@ class VideoPhone:
         return lst
 
     # ---- the run -----------------------------------------------------------------------
+    def verify_pushed_inputs(self, n):
+        """A6: right after the directory push, check that R/inputs/list.txt exists and that exactly n
+        frame_*.raw files are in R/inputs (catches adb nesting the folder one level deeper). On a
+        problem, show what IS under R (ls -R | head -50) and STOP."""
+        r = self.run_dev
+        cmd = (f"if [ -f {r}/inputs/list.txt ]; then echo LIST_OK; else echo LIST_MISSING; fi; "
+               f"ls {r}/inputs 2>/dev/null | grep -c '^frame_[0-9]*[.]raw$'")
+        out, _ = self.shell(cmd, what="verify pushed inputs", allow_fail=True)
+        if self.dry and "verify pushed inputs" not in self.canned:
+            return
+        ok, why = parse_push_check(out, n)
+        if ok:
+            self.log(f"[video] phone has {r}/inputs/list.txt and {n} frame raws")
+            return
+        tree, _ = self.shell(f"ls -R {r} | head -50", what="show phone run dir", allow_fail=True)
+        raise PhoneError(f"pushed inputs not where qnn-net-run expects them: {why}.\n"
+                         f"Expected {r}/inputs/list.txt and {n} x {r}/inputs/frame_*.raw. Under {r} the phone has:\n"
+                         f"{tree.strip() or '(nothing listed)'}")
+
     def runner_cmd(self, a):
         r = self.run_dev
         return (f"cd {LIBDIR} && export LD_LIBRARY_PATH={LIBDIR} && export ADSP_LIBRARY_PATH='{LIBDIR};{ADSP_TAIL}' && "
@@ -368,6 +403,7 @@ class VideoPhone:
         res["bin_push_ms"] = self.bin_push_ms
         _, res["push_ms"] = self._adb(["push", self.hp(self.inputs_dir), f"{self.run_dev}/"], T_BIG,
                                       f"push inputs ({n} raws + list.txt, one call)")
+        self.verify_pushed_inputs(n)
         try:
             _, res["call_ms"] = self.shell(self.runner_cmd(a), timeout=T_BIG, what=f"qnn-net-run over {n} frames (one call)")
         except PhoneError as e:
