@@ -117,7 +117,34 @@ details summary{cursor:pointer;font-weight:700;color:var(--blue);margin-bottom:1
 .fr.mis{border-color:var(--bad);background:#FFF0F0} .fr.warm{border-color:var(--warm);background:#FFF8EC}
 .fr.cur{outline:3px solid var(--blue)}
 .foot{font-size:.85em;color:var(--mut)} .foot li{margin-bottom:5px}
-@media (max-width:900px){.player,.setup,.kpis,.grid3,.grid4,.journey{grid-template-columns:1fr}.vs{min-width:0}}
+.pipe{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;align-items:stretch}
+.stage{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:6px}
+.stage.npu{background:var(--soft);border-color:#C9DCF1} .stage.lap{background:#F7F7F4}
+.stage .no{font-size:.72em;font-weight:800;color:var(--blue);letter-spacing:.08em}
+.stage .t{font-weight:700;font-size:.95em;line-height:1.25} .stage .d{font-size:.8em;color:var(--mut)}
+.stage .vis{position:relative;aspect-ratio:1/1;border-radius:8px;overflow:hidden;background:#0D1B3E}
+.stage .vis img{width:100%;height:100%;display:block}
+.stage .vis svg{position:absolute;inset:0;width:100%;height:100%}
+.vec{display:flex;flex-wrap:wrap;gap:2px;padding:8px;align-content:flex-start;height:100%}
+.vec i{width:9%;height:7px;border-radius:2px}
+.where{display:grid;grid-template-columns:4fr 1fr;gap:10px;margin-top:10px;font-size:.8em;font-weight:700;text-align:center}
+.where div{border-radius:8px;padding:6px} .where .a{background:#DCEAF8;color:var(--navy)} .where .b{background:#ECECE6;color:#4A4F57}
+.hm{display:grid;grid-template-columns:repeat(14,1fr);gap:1px;aspect-ratio:1/1;border-radius:8px;overflow:hidden;background:#0D1B3E}
+.hm i{display:block}
+.ovl{position:absolute;inset:0;display:none;pointer-events:none}
+.ovl.on{display:grid} .ovl.hm{opacity:.62;border-radius:0;gap:0;background:transparent}
+.ovl.grid{background-image:linear-gradient(rgba(255,255,255,.55) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.55) 1px,transparent 1px);
+background-size:calc(100%/14) calc(100%/14)}
+.tog{display:flex;gap:8px;margin-top:8px} .tog button{font-size:.8em;padding:6px 10px}
+.tog button.on{background:var(--blue);color:#fff}
+.maps{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.maps .cap{font-size:.74em;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:5px}
+.t3{margin:4px 0 0;font-size:.82em} .t3 div{display:grid;grid-template-columns:1fr 52px;gap:6px;align-items:center;margin:3px 0}
+.t3 .bar{height:6px;border-radius:9px;background:#E3E8EF;grid-column:1/3;margin-top:-2px}
+.t3 .bar b{display:block;height:100%;border-radius:9px;background:var(--blue)} .lp .t3 .bar b{background:#8C96A5}
+.scale{display:flex;align-items:center;gap:8px;font-size:.74em;color:var(--mut);margin-top:6px}
+.scale span.g{flex:1;height:8px;border-radius:9px;background:linear-gradient(90deg,#0D1B3E,#2E75B6,#3FB8A0,#F2D24B)}
+@media (max-width:900px){.pipe{grid-template-columns:1fr 1fr}.player,.setup,.kpis,.grid3,.grid4,.journey{grid-template-columns:1fr}.vs{min-width:0}}
 :fullscreen{background:var(--card);padding:30px;overflow:auto}
 """
 
@@ -132,6 +159,7 @@ function show(k) {
   $('pimg').src = $('t' + k).src;
   $('t' + k).closest('.fr').classList.add('cur');
   $('lphone').textContent = f.p; $('lhost').textContent = f.h;
+  top3('t3p', f.t3p); top3('t3h', f.t3h); maps(f);
   const m = $('pmatch'); m.className = 'match ' + (f.m ? 'ok' : 'no');
   m.textContent = f.m ? '\\u2713  Same top-1 class on phone and laptop' : '\\u2717  Phone and laptop disagree on this frame';
   $('pcos').textContent = f.c; $('pms').textContent = f.ms + ' ms' + (f.w ? ' (warm-up)' : '');
@@ -144,12 +172,36 @@ function show(k) {
   $('phead').style.left = (100 * (k + 0.5) / N) + '%';
   const mk = $('msmark'); if (mk) { mk.setAttribute('x1', D.bx[k]); mk.setAttribute('x2', D.bx[k]); }
 }
+const STOPS = [[0, [13, 27, 62]], [0.35, [46, 117, 182]], [0.68, [63, 184, 160]], [1, [242, 210, 75]]];
+function cmap(t) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < STOPS.length; i++) {
+    if (t <= STOPS[i][0]) {
+      const [a, ca] = STOPS[i - 1], [b, cb] = STOPS[i], u = (t - a) / (b - a);
+      return 'rgb(' + ca.map((c, j) => Math.round(c + u * (cb[j] - c))).join(',') + ')';
+    }
+  }
+}
+function paint(id, vals, lo, hi) {
+  const cells = $(id).children;
+  for (let i = 0; i < 196; i++) cells[i].style.background = cmap((vals[i] - lo) / (hi - lo || 1));
+}
+function top3(id, t3) {
+  $(id).innerHTML = t3.map(([l, p]) => '<div><span>' + l.replace(/</g, '&lt;') + '</span><b class="num" style="text-align:right">' +
+    (100 * p).toFixed(1) + '%</b><span class="bar"><b style="width:' + (100 * p).toFixed(1) + '%"></b></span></div>').join('');
+}
+function maps(f) {
+  const all = f.mh.concat(f.mp).slice().sort((a, b) => a - b);
+  const lo = Math.min(0, all[0]), hi = all[Math.floor(0.98 * (all.length - 1))];
+  paint('hmp', f.mp, lo, hi); paint('hmh', f.mh, lo, hi); paint('ovlhm', f.mp, lo, hi);
+}
 function toggle() {
   if (timer) { clearInterval(timer); timer = null; $('pplay').textContent = 'Play'; }
   else { timer = setInterval(() => show((cur + 1) % N), 1000 / D.fps); $('pplay').textContent = 'Pause'; }
 }
 function stop() { if (timer) toggle(); }
 $('pplay').onclick = toggle;
+['grid', 'hm'].forEach(k => { const b = $('tg' + k); b.onclick = () => { b.classList.toggle('on'); $(k === 'grid' ? 'ovlgrid' : 'ovlhm').classList.toggle('on'); }; });
 $('pfull').onclick = () => { const p = $('playersec'); if (!document.fullscreenElement) p.requestFullscreen(); else document.exitFullscreen(); };
 $('pscrub').oninput = e => { stop(); show(+e.target.value); };
 $('ptrack').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); stop(); show(Math.max(0, Math.min(N - 1, Math.floor(N * (e.clientX - r.left) / r.width)))); };
@@ -276,6 +328,59 @@ def svg_track(F):
     return "".join(g) + "</svg>"
 
 
+def _hm_static(vals, lo, hi):
+    """14x14 heat map as CSS cells, same colour scale as the JS player."""
+    stops = [(0, (13, 27, 62)), (0.35, (46, 117, 182)), (0.68, (63, 184, 160)), (1, (242, 210, 75))]
+
+    def cm(t):
+        t = min(max(t, 0.0), 1.0)
+        for (a, ca), (b, cb) in zip(stops, stops[1:]):
+            if t <= b:
+                u = (t - a) / (b - a)
+                return "rgb(" + ",".join(str(round(c + u * (d - c))) for c, d in zip(ca, cb)) + ")"
+        return "rgb(242,210,75)"
+    return "".join(f"<i style='background:{cm((v - lo) / ((hi - lo) or 1))}'></i>" for v in vals)
+
+
+def _pipeline(F, thumbs, ban):
+    """'What the model does with each frame': six stages, drawn with frame 0 of this run."""
+    f0 = F[0]
+    img = _uri(thumbs[0])
+    grid = "".join(f"<line x1='{k * 100 / 14:.2f}' y1='0' x2='{k * 100 / 14:.2f}' y2='100' stroke='white' stroke-opacity='.7' stroke-width='.35'/>"
+                   f"<line x1='0' y1='{k * 100 / 14:.2f}' x2='100' y2='{k * 100 / 14:.2f}' stroke='white' stroke-opacity='.7' stroke-width='.35'/>"
+                   for k in range(1, 14))
+    one = f"<rect x='{6 * 100 / 14:.2f}' y='{5 * 100 / 14:.2f}' width='{100 / 14:.2f}' height='{100 / 14:.2f}' fill='none' stroke='#F2D24B' stroke-width='1.4'/>"
+    vec = "".join(f"<i style='background:hsl({(k * 37) % 360},55%,{40 + (k * 13) % 35}%)'></i>" for k in range(40))
+    hm = f0.get("host_map")
+    hm_html = (f"<div class='hm' style='border-radius:0'>{_hm_static(hm, min(hm), max(hm))}</div>" if hm
+               else "<div class='vec'></div>")
+    t3 = f0.get("host_top3") or [[f0["host_label"], f0["host_prob"]]]
+    head = "".join(f"<div style='display:flex;justify-content:space-between;font-size:.78em;color:#fff;padding:2px 8px'>"
+                   f"<span>{_e(l)}</span><b>{100 * q:.1f}%</b></div>" for l, q in t3)
+    return f"""<section>{ban}<div class='sk'>What the model does</div><h2>From pixels to a label, step by step</h2>
+<p class='lead'>Vision-RWKV is an image backbone: it turns each frame into a grid of patch descriptions. It does not use a
+Transformer's attention (whose cost grows with the square of the number of patches); it reads the patches as a sequence with a
+linear recurrence, so the cost grows linearly. The demo reads its output with an ImageNet classifier, because a label is easy to check
+by eye; the feature map itself is the product, which Semester-2 heads will consume.</p>
+<div class='pipe'>
+<div class='stage'><div class='no'>1 &middot; INPUT</div><div class='vis'><img src='{img}' alt='frame 0'></div>
+<div class='t'>One video frame</div><div class='d'>Centre crop, 224&times;224 pixels, colours normalised as in training.</div></div>
+<div class='stage npu'><div class='no'>2 &middot; PATCHES</div><div class='vis'><img src='{img}' alt=''><svg viewBox='0 0 100 100' preserveAspectRatio='none'>{grid}{one}</svg></div>
+<div class='t'>Cut into 196 patches</div><div class='d'>A 14&times;14 grid of 16&times;16-pixel squares (one outlined in yellow).</div></div>
+<div class='stage npu'><div class='no'>3 &middot; EMBED</div><div class='vis'><div class='vec'>{vec}</div></div>
+<div class='t'>Each patch &rarr; 192 numbers</div><div class='d'>A learned 16&times;16 convolution, applied once per patch, turns its pixels into a 192-number description.</div></div>
+<div class='stage npu'><div class='no'>4 &middot; 12 RWKV BLOCKS</div><div class='vis' style='display:flex;align-items:center;justify-content:center;color:#DCE6F5;font-size:.8em;text-align:center;padding:10px'>
+<div><b style='font-size:1.3em;color:#fff'>&larr; scan &rarr;</b><br>a running summary passes patch to patch, both ways: every patch hears the whole frame</div></div>
+<div class='t'>Mix information between patches</div><div class='d'>Spatial mix: neighbour shift + the bidirectional WKV scan (the recurrence our report rewrote as cumulative sums). Channel mix: a small per-patch network. Repeated 12 times.</div></div>
+<div class='stage npu'><div class='no'>5 &middot; OUTPUT</div><div class='vis'>{hm_html}</div>
+<div class='t'>192&times;14&times;14 feature map</div><div class='d'>37,632 numbers. This is what the NPU sends back, and what the cosine compares. Shown: strength per patch.</div></div>
+<div class='stage lap'><div class='no' style='color:#5E6878'>6 &middot; CLASSIFIER</div><div class='vis' style='display:flex;flex-direction:column;justify-content:center'>{head}</div>
+<div class='t'>Average, then 1,000 classes</div><div class='d'>Average the 196 descriptions into one, then the pretrained ImageNet layer scores 1,000 classes. Same head for phone and laptop output.</div></div>
+</div>
+<div class='where'><div class='a'>Steps 2 to 5: the compiled model, on the phone NPU (and in FP32 on the laptop for the reference)</div><div class='b'>Step 6: on the laptop, for both</div></div>
+</section>"""
+
+
 def _card(k, v, s="", cls=""):
     return f"<div class='card {cls}'><div class='k'>{k}</div><div class='v'>{v}</div><div class='s'>{s}</div></div>"
 
@@ -304,7 +409,8 @@ def render_video(R, thumbs, rebuilt_from=None):
     gmax = round(max(max(ms_all), budget) * 1.25, 2)
     data = {"fps": run["fps"], "budget": round(budget, 3), "gmax": gmax, "bx": cx,
             "frames": [{"p": f["phone_label"], "h": f["host_label"], "m": f["match"], "c": f"{f['cosine']:.6f}",
-                        "ms": f"{f['npu_ms']:.2f}", "w": f["warmup"]} for f in F]}
+                        "ms": f"{f['npu_ms']:.2f}", "w": f["warmup"], "t3h": f.get("host_top3", []), "t3p": f.get("phone_top3", []),
+                        "mh": f.get("host_cam", [0] * 196), "mp": f.get("phone_cam", [0] * 196)} for f in F]}
     js_data = json.dumps(data).replace("</", "<\\/")
 
     # ---- verdict numbers
@@ -359,6 +465,8 @@ def render_video(R, thumbs, rebuilt_from=None):
         f"<b>Frame 0 is the warm-up</b> (first execute after the model loads, {lat['warmup_ms']:.2f} ms here). It is shown but left "
         f"out of the mean, p95, frame rate and budget count.",
     ]
+
+    pipeline = _pipeline(F, thumbs, ban)
 
     tiles = []
     for f, jb in zip(F, thumbs):
@@ -415,6 +523,8 @@ Clip: {_e(run['clip_name'])} &middot; {n} frames at {run['fps']} fps ({_e(run['f
 <div class='d'>The original Vision-RWKV-Tiny in onnxruntime on the laptop CPU ({_e(run['host_cpu'])}). Its output is the reference answer.</div></div>
 </div></section>
 
+{pipeline}
+
 <section>{ban}<div class='sk'>The result</div><h2>Three questions, three numbers</h2>
 <div class='kpis'>
 <div class='kpi {k_agree}'><div class='q'>Same answer?</div><div class='v'>{S['agree']}/{n}</div>
@@ -426,18 +536,27 @@ Clip: {_e(run['clip_name'])} &middot; {n} frames at {run['fps']} fps ({_e(run['f
 </div><p class='verdict'>{verdict}</p></section>
 
 <section id='playersec'>{ban}<div class='sk'>Watch it</div><h2>Player: phone NPU label vs laptop FP32 label</h2>
-<div class='player'><div><div class='screen'><img id='pimg' alt='current frame'><div id='fcount' class='fcount'></div><div id='wtag' class='wtag'>warm-up</div></div>
+<div class='player'><div><div class='screen'><img id='pimg' alt='current frame'><div id='ovlhm' class='ovl hm'>{'<i></i>' * 196}</div><div id='ovlgrid' class='ovl grid'></div>
+<div id='fcount' class='fcount'></div><div id='wtag' class='wtag'>warm-up</div></div>
+<div class='tog'><button id='tggrid' class='sec'>show the 14&times;14 patches</button><button id='tghm' class='sec'>overlay where the label comes from</button></div>
 <div class='ctl'><button id='pplay'>Play</button><input id='pscrub' type='range' min='0' max='{n - 1}' value='0'><button id='pfull' class='sec' title='full screen (f)'>&#x26F6;</button></div>
 <div class='keys'>space: play / pause &middot; &larr; &rarr;: step a frame &middot; f: full screen &middot; click a filmstrip frame to jump</div></div>
-<div><div class='chips'><div class='chip ph'><div class='who'>Phone NPU says</div><div id='lphone' class='lab'></div></div>
-<div class='chip lp'><div class='who'>Laptop FP32 says</div><div id='lhost' class='lab'></div></div></div>
+<div><div class='chips'><div class='chip ph'><div class='who'>Phone NPU says</div><div id='lphone' class='lab'></div><div id='t3p' class='t3'></div></div>
+<div class='chip lp'><div class='who'>Laptop FP32 says</div><div id='lhost' class='lab'></div><div id='t3h' class='t3'></div></div></div>
 <div id='pmatch' class='match ok'></div>
 <div class='stat'><span class='mut'>cosine, this frame</span><b id='pcos' class='num'></b></div>
 <div class='stat'><span class='mut'>NPU time, this frame</span><b id='pms' class='num'></b></div>
 <div class='gauge'><div id='gfill' class='fill'></div><div class='lim' style='left:{100 * budget / gmax:.2f}%'></div></div>
 <div class='gcap'><span>0 ms</span><span style='color:var(--bad)'>budget {budget:.1f} ms</span><span>{gmax:.0f} ms</span></div>
-<p class='mut' style='font-size:.86em;margin-top:14px'>Plays the model's view of each frame (the centre crop it sees) at {run['fps']} fps.
-The verdict bar turns red on any frame where the phone's top-1 class differs from the laptop's.</p></div></div>
+<div class='maps'><div><div class='cap'>Evidence for its label: phone NPU</div><div id='hmp' class='hm'>{'<i></i>' * 196}</div></div>
+<div><div class='cap'>Evidence for its label: laptop FP32</div><div id='hmh' class='hm'>{'<i></i>' * 196}</div></div></div>
+<div class='scale'>none<span class='g'></span>strong vote for the top class</div>
+<p class='mut' style='font-size:.84em;margin-top:8px'>Each square is one 16&times;16-pixel patch. The classifier averages the 196 patch
+descriptions and then scores the classes, so the top class's score is exactly the average of one vote per patch: this map shows those votes
+(bright = that patch pushes hardest towards the label; dark = no vote). It is computed from the 192&times;14&times;14 feature map the NPU
+returned, the same output the cosine compares. Same picture on both sides = the NPU reproduced full precision. Notice that the votes are
+spread over the whole frame, not only on the bird: after 12 blocks of scanning, every patch's description carries information about the
+whole image (step 4 above). Toggle the overlay to see the votes on the frame.</p></div></div>
 <div id='ptrack' class='track'>{svg_track(F)}<div id='phead' class='playhead'></div></div>
 <div class='legend' style='margin-top:6px'><span>top lane: laptop FP32 label &middot; bottom lane: phone NPU label &middot; red ticks: frames where they disagree &middot; click to jump</span></div>
 </section>

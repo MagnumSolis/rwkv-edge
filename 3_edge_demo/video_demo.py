@@ -96,25 +96,52 @@ def thumb_jpeg(img):
 
 
 # ---------------------------------------------------------------- metrics
-def head_top1(feats, w, b):
+def head_probs(feats, w, b):
+    """Classifier head on (N, 192, 14, 14) features: global average pool over the 14x14 patches,
+    then the checkpoint's 1000-way linear layer, then softmax. Returns (N, 1000) probabilities."""
     pooled = feats.reshape(feats.shape[0], 192, -1).mean(axis=2)
     logits = pooled @ w.T + b
     z = logits - logits.max(axis=1, keepdims=True)
-    p = np.exp(z) / np.exp(z).sum(axis=1, keepdims=True)
-    k = p.argmax(axis=1)
-    return k, p[np.arange(len(k)), k]
+    return np.exp(z) / np.exp(z).sum(axis=1, keepdims=True)
+
+
+def top3(p):
+    """[[label, prob], ...] for the three most likely classes of one frame."""
+    k = np.argsort(-p)[:3]
+    return [[LABELS[j], round(float(p[j]), 4)] for j in k]
+
+
+def class_evidence(feats, w, k):
+    """Per-patch contribution to the score of class k[i] for each frame: the head averages the 196
+    patch descriptions and then applies a linear layer, so score = mean over patches of (w_k . f_patch)
+    + bias exactly. Returns w_k . f_patch for every patch, shape (N, 196), rounded for the page."""
+    f = feats.reshape(feats.shape[0], 192, -1).astype(np.float64)
+    return np.round(np.einsum("ncp,nc->np", f, w[k].astype(np.float64)), 3)
+
+
+def patch_strength(feats):
+    """Per-patch feature strength: L2 norm of the 192 values at each of the 14x14 patch positions,
+    rounded for the page. Shape (N, 196)."""
+    nrm = np.sqrt((feats.reshape(feats.shape[0], 192, -1).astype(np.float64) ** 2).sum(axis=1))
+    return np.round(nrm, 3)
 
 
 def metrics(host, phone, npu_ms, host_ms, w, b, fps, overhead, total_wall_ms, model_bytes):
     n = len(host)
     cos = cosine_rows(phone, host)
-    hk, hp = head_top1(host, w, b)
-    pk, pp = head_top1(phone, w, b)
+    hP, pP = head_probs(host, w, b), head_probs(phone, w, b)
+    hk, pk = hP.argmax(axis=1), pP.argmax(axis=1)
+    hp, pp = hP[np.arange(n), hk], pP[np.arange(n), pk]
+    hmap, pmap = patch_strength(host), patch_strength(phone)
+    hcam, pcam = class_evidence(host, w, hk), class_evidence(phone, w, pk)
     budget = 1000.0 / fps
     frames = [{"i": i, "host_class": int(hk[i]), "host_label": LABELS[hk[i]], "host_prob": float(hp[i]),
                "phone_class": int(pk[i]), "phone_label": LABELS[pk[i]], "phone_prob": float(pp[i]),
                "match": bool(hk[i] == pk[i]), "cosine": float(cos[i]), "npu_ms": float(npu_ms[i]),
-               "host_ms": float(host_ms[i]), "warmup": i == 0} for i in range(n)]
+               "host_ms": float(host_ms[i]), "warmup": i == 0,
+               "host_top3": top3(hP[i]), "phone_top3": top3(pP[i]),
+               "host_map": hmap[i].tolist(), "phone_map": pmap[i].tolist(),
+               "host_cam": hcam[i].tolist(), "phone_cam": pcam[i].tolist()} for i in range(n)]
     steady = np.asarray(npu_ms[1:] if n > 1 else npu_ms, dtype=np.float64)  # frame 0 = warm-up (A2)
     S = {"n": n, "agree": int((hk == pk).sum()), "cos_min": float(cos.min()), "cos_mean": float(cos.mean()),
          "npu_n": int(len(steady)), "npu_mean_ms": float(steady.mean()), "npu_median_ms": float(np.median(steady)),
