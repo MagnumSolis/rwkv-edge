@@ -46,7 +46,7 @@ FIXTURE_CSV = Path("~/rwkv-work/demo_assets/release/eval_runs/eval_run_20261114_
 LABELS = (HERE / "common" / "imagenet_classes.txt").read_text().splitlines()
 QAIRT = "QAIRT 2.51 (phone libs 2.51.0.260929)"
 MAX_FRAMES = 90
-THUMB = 128
+THUMB = 224   # the model input size, so the page player is sharp
 NOISE_REL = 1e-3   # dry run: phone = host + N(0, (1e-3 * std(host))^2), seed 0
 
 
@@ -91,7 +91,7 @@ def thumb_jpeg(img):
     l, t = (w - s) / 2, (h - s) / 2
     im = img.crop((round(l), round(t), round(l + s), round(t + s))).resize((THUMB, THUMB), Image.BICUBIC)
     buf = io.BytesIO()
-    im.save(buf, format="JPEG", quality=80)
+    im.save(buf, format="JPEG", quality=82)
     return buf.getvalue()
 
 
