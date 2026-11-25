@@ -12,7 +12,8 @@
 #   N           frames (default 60, max 90)      FPS  clip frame rate (default 30)
 #   ADB_SERIAL  adb serial (needed when more than one device is attached)   ADB  adb path
 #   OUT_ROOT    parent of the run dir (default ~/rwkv-work/demo_out)
-# Extra arguments are passed to video_demo.py (e.g. --keep-stage, --first).
+#   NO_OPEN=1   do not open the page in a browser (same as --no-open; used by deck_server.py)
+# Extra arguments are passed to video_demo.py (e.g. --keep-stage, --first). --no-open is handled here.
 # Does not touch the image demo (run_phone_demo.sh / demo.py).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,8 +25,10 @@ DEFAULT_CLIP="$HOME/rwkv-work/demo_assets/clips/parrot_pan_30fps.mp4"
 OPEN="--open"; ARGS=()
 for a in "$@"; do
   if [ "$a" = "--dry-run" ]; then OPEN=""; fi
+  if [ "$a" = "--no-open" ]; then OPEN=""; continue; fi
   ARGS+=("$a")
 done
+[ -n "${NO_OPEN:-}" ] && OPEN=""
 [ -n "${ADB:-}" ] && ARGS+=(--adb "$ADB")
 [ -n "${ADB_SERIAL:-}" ] && ARGS+=(--serial "$ADB_SERIAL")
 

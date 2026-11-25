@@ -255,7 +255,8 @@ def main():
         ap.error(f"--n-frames must be 1..{MAX_FRAMES}")
 
     t_start = time.perf_counter()
-    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    now = datetime.datetime.now().astimezone()  # local time of the launcher (present.sh sets TZ=Asia/Kolkata)
+    ts, tz = now.strftime("%Y%m%d_%H%M%S"), now.strftime("%z")
     out = (args.out or Path(f"~/rwkv-work/demo_out/video_{ts}")).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
 
@@ -326,7 +327,7 @@ def main():
                 "pull_ms": r.get("pull_ms"), "binary_pushed": r.get("binary_pushed")}
     total_ms = (time.perf_counter() - t_start) * 1000.0
     frames_m, S = metrics(host, phone, lat["ms"], host_ms, w, b, args.fps, overhead, total_ms, a["bytes"])
-    R = {"run": {"timestamp": ts, "mode": "dry" if args.dry_run else "live", "device_line": device_line,
+    R = {"run": {"timestamp": ts, "tz": tz, "mode": "dry" if args.dry_run else "live", "device_line": device_line,
                  "serial": r.get("serial"), "route": args.route, "asset": a["file"], "qairt": QAIRT,
                  "host_os": host_os, "host_cpu": f"{info['cpu']}, {info['logical_cpus']} logical CPUs, onnxruntime {info['onnxruntime']}",
                  "clip": str(args.clip or args.frames_dir), "clip_name": clip_name, "source_frame_indices": idx,
