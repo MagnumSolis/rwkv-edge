@@ -39,6 +39,7 @@ def main(argv=None):
         print(f"[page] {out.resolve()}  ({out.stat().st_size:,} B, limit 3,000,000 B)")
     if a.deck or a.deck_only:
         dk = Path(a.deck_out).expanduser() if a.deck_out else run / "deck.html"
+        dk.parent.mkdir(parents=True, exist_ok=True)
         dk.write_text(render_deck(R, thumbs), encoding="utf-8")
         print(f"[deck] {dk.resolve()}  ({dk.stat().st_size:,} B, limit 3,000,000 B)")
     return 0

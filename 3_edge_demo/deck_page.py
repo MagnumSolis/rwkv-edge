@@ -102,15 +102,15 @@ body.dry .badge{border-color:var(--bad)}
 .lapcol .hm{border-color:var(--lap)}.phocol .hm{border-color:var(--pho)}
 .hmcap{font-size:24px;color:var(--steel);margin-top:8px}
 #s5 .mid5{display:flex;flex-direction:column;align-items:center}
-#s5 .screen{position:relative;width:520px;height:520px;border-radius:var(--r);overflow:hidden;background:var(--deep)}
+#s5 .screen{position:relative;width:480px;height:480px;border-radius:var(--r);overflow:hidden;background:var(--deep)}
 #s5 .screen img{width:100%;height:100%;display:block}
 #s5 .wtag{position:absolute;left:12px;top:12px;font-size:24px;background:rgba(27,42,74,.85);padding:2px 12px;border-radius:var(--r);display:none}
-#s5 .row{display:flex;justify-content:space-between;width:520px;margin-top:18px;font-size:28px;align-items:baseline}
+#s5 .row{display:flex;justify-content:space-between;width:480px;margin-top:16px;font-size:28px;align-items:baseline}
 #s5 .row b{font-size:40px;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
-#s5 .gauge{position:relative;width:520px;height:14px;background:var(--deep);border-radius:3px;margin-top:12px}
+#s5 .gauge{position:relative;width:480px;height:14px;background:var(--deep);border-radius:3px;margin-top:12px}
 #s5 .gauge .fill{position:absolute;left:0;top:0;bottom:0;background:var(--pho);border-radius:3px}
 #s5 .gauge .lim{position:absolute;top:-10px;bottom:-10px;width:4px;background:var(--gold)}
-#s5 .gcap{width:520px;display:flex;justify-content:space-between;font-size:24px;color:var(--steel);margin-top:12px}
+#s5 .gcap{width:480px;display:flex;justify-content:space-between;font-size:24px;color:var(--steel);margin-top:12px}
 #s5 .track{position:absolute;left:120px;right:120px;bottom:64px;height:96px;cursor:pointer}
 body.wall #s5 .gauge .fill{background:var(--steel)}
 /* scene 6 */
@@ -118,7 +118,7 @@ body.wall #s5 .gauge .fill{background:var(--steel)}
 #s6 .q{font-size:30px;color:var(--steel);margin-bottom:10px}
 #s6 .kpi .big{margin:16px 0 10px}
 #s6 .kpi .sub{font-size:28px;color:var(--steel);max-width:480px}
-#s6 .kpi .warn{font-size:40px;line-height:1.15;color:#F0A060;margin:16px 0 10px;font-weight:600}
+#s6 .kpi .warn{font-size:30px;line-height:1.2;color:#F0A060;margin:16px 0 10px;font-weight:600}
 #s6 .chart{position:absolute;left:120px;right:120px;bottom:64px;height:400px}
 #s6 .bar{transform-box:fill-box;transform-origin:50% 100%;transition:transform .3s ease-out}
 #s6 .chart.pre .bar{transform:scaleY(0)}
@@ -260,7 +260,7 @@ function show(k) {
   $('w5ms').textContent = f2(f.ms) + ' ms';
   $('w5wtag').style.display = f.w ? 'block' : 'none';
   $('w5fill').style.width = Math.min(100, 100 * f.ms / D.gmax) + '%';
-  const ph = $('w5head'); if (ph) { const x = D.tx0 + (k + 0.5) * D.tfw; ph.setAttribute('x1', x); ph.setAttribute('x2', x); }
+  const ph = $('w5head'); if (ph) ph.setAttribute('transform', 'translate(' + (D.tx0 + (k + 0.5) * D.tfw) + ',0)');
 }
 function togglePlay() { if (timer) stopPlay(); else timer = setInterval(() => show((cur + 1) % D.frames.length), 1000 / D.run.fps); }
 function stopPlay() { if (timer) { clearInterval(timer); timer = null; } }
@@ -274,20 +274,20 @@ function trackSVG(d) {
     g += '<text x="0" y="' + (y + 27) + '" font-size="26" fill="' + (who === 'Laptop' ? '#6FA8DC' : '#F0A060') + '" font-weight="600">' + who + '</text>';
     for (const [s, e, lab] of segs(labs)) {
       const x = x0 + s * fw, w = (e - s) * fw;
-      g += '<rect x="' + (x + 1).toFixed(1) + '" y="' + y + '" width="' + Math.max(w - 2, 1).toFixed(1) + '" height="' + lane + '" rx="4" fill="' + col + '"><title>' + who + ': ' + esc(lab) + ', frames ' + s + ' to ' + (e - 1) + '</title></rect>';
-      if (w > 120) g += '<text x="' + (x + 14).toFixed(1) + '" y="' + (y + 26) + '" font-size="24" font-weight="600" fill="#fff">' + esc(lab) + '</text>';
+      const gp = s > 0 ? 6 : 0;
+      g += '<rect x="' + (x + gp).toFixed(1) + '" y="' + y + '" width="' + Math.max(w - gp, 1).toFixed(1) + '" height="' + lane + '" rx="4" fill="' + col + '"><title>' + who + ': ' + esc(lab) + ', frames ' + s + ' to ' + (e - 1) + '</title></rect>';
+      if (w > 120) g += '<text x="' + (x + gp + 12).toFixed(1) + '" y="' + (y + 26) + '" font-size="24" font-weight="600" fill="#fff">' + esc(lab) + '</text>';
     }
   }
-  const hl = d.frames.map(f => f.h);
-  for (let i = 1; i < n; i++) if (hl[i] !== hl[i - 1]) g += '<line x1="' + (x0 + i * fw).toFixed(1) + '" y1="-2" x2="' + (x0 + i * fw).toFixed(1) + '" y2="' + (2 * lane + gap + 2) + '" stroke="#fff" stroke-width="4"/>';
-  d.frames.forEach((f, i) => { if (!f.m) g += '<rect x="' + (x0 + i * fw).toFixed(1) + '" y="' + (2 * lane + gap + 6) + '" width="' + Math.max(fw - 1, 2).toFixed(1) + '" height="10" fill="var(--bad)"/>'; });
-  g += '<line id="w5head" x1="' + (x0 + fw / 2) + '" y1="-4" x2="' + (x0 + fw / 2) + '" y2="' + (2 * lane + gap + 4) + '" stroke="#fff" stroke-width="3" stroke-opacity=".9"/>';
+  d.frames.forEach((f, i) => { if (!f.m) g += '<rect x="' + (x0 + i * fw).toFixed(1) + '" y="' + (2 * lane + gap + 4) + '" width="' + Math.max(fw - 1, 2).toFixed(1) + '" height="8" fill="var(--bad)"/>'; });
+  g += '<g id="w5head" transform="translate(' + (x0 + fw / 2) + ',0)"><line x1="0" y1="0" x2="0" y2="' + (2 * lane + gap) + '" stroke="#fff" stroke-width="3"/>' +
+    '<path d="M-9,' + (2 * lane + gap + 14) + ' L9,' + (2 * lane + gap + 14) + ' L0,' + (2 * lane + gap + 2) + ' Z" fill="#fff"/></g>';
   return g + '</svg>';
 }
 
 /* ---------- scene 6: bars ---------- */
 function barsSVG(d) {
-  const W = 1680, H = 400, l = 70, r = 20, t = 20, b = 44, fr = d.frames, n = fr.length, bud = d.summary.budget_ms, wall = d.latency.method === 'wall';
+  const W = 1680, H = 400, l = 70, r = 20, t = 50, b = 44, fr = d.frames, n = fr.length, bud = d.summary.budget_ms, wall = d.latency.method === 'wall';
   const ms = fr.map(f => f.ms), hi = Math.max(Math.max(...ms), bud) * 1.2, bw = (W - l - r) / n, Y = v => t + (H - t - b) * (1 - v / hi);
   let g = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="NPU time per frame against the budget">';
   const stepv = hi > 60 ? 20 : 10;
@@ -300,10 +300,10 @@ function barsSVG(d) {
     if (i % 10 === 0) g += '<text x="' + (l + (i + 0.5) * bw).toFixed(1) + '" y="' + (H - b + 32) + '" font-size="24" text-anchor="middle" fill="#C9D3E3">' + i + '</text>';
   });
   const w0 = fr.findIndex(f => f.w);
-  if (w0 >= 0) g += '<text x="' + (l + w0 * bw).toFixed(1) + '" y="' + (Y(fr[w0].ms) - 12).toFixed(1) + '" font-size="24" fill="#C9D3E3">warm-up, excluded</text>';
+  if (w0 >= 0 && !wall) g += '<text x="' + l + '" y="' + (Y(bud) - 14).toFixed(1) + '" font-size="24" fill="#C9D3E3" paint-order="stroke" stroke="#1B2A4A" stroke-width="6">hollow bar: frame ' + w0 + ', the warm-up, excluded</text>';
   g += '<line x1="' + l + '" y1="' + Y(bud).toFixed(1) + '" x2="' + (W - r) + '" y2="' + Y(bud).toFixed(1) + '" stroke="var(--gold)" stroke-width="4"/>';
-  g += '<text x="' + (W - r) + '" y="' + (Y(bud) - 14).toFixed(1) + '" font-size="28" font-weight="600" text-anchor="end" fill="var(--gold)">' + bud.toFixed(1) + ' ms budget at ' + d.run.fps + ' fps</text>';
-  g += '<text x="' + l + '" y="' + (H - 2) + '" font-size="24" fill="#C9D3E3">' + (wall ? 'wall-clock per frame (ms), incl. model load and output writes; not graded' : 'NPU time per frame (ms), ' + esc(d.latency.method === 'runtime' ? 'runtime timer' : d.latency.method)) + '</text>';
+  g += '<text x="' + (W - r) + '" y="' + (wall ? 26 : (Y(bud) - 14).toFixed(1)) + '" font-size="28" font-weight="600" text-anchor="end" fill="var(--gold)" paint-order="stroke" stroke="#1B2A4A" stroke-width="6">' + bud.toFixed(1) + ' ms budget at ' + d.run.fps + ' fps</text>';
+  g += '<text x="0" y="24" font-size="24" fill="#C9D3E3">' + (wall ? 'wall-clock per frame (ms), incl. model load and output writes; not graded' : 'NPU time per frame (ms), ' + esc(d.latency.method === 'runtime' ? 'runtime timer' : d.latency.method)) + '</text>';
   g += '<text x="' + (W - r) + '" y="' + (H - 2) + '" font-size="24" text-anchor="end" fill="#C9D3E3">frame</text>';
   return g + '</svg>';
 }
@@ -330,7 +330,7 @@ function applyRun(d) {
   $('w5track').innerHTML = trackSVG(d);
   $('w5lim').style.left = (100 * bud / d.gmax) + '%';
   $('w5gmax').textContent = d.gmax.toFixed(0) + ' ms';
-  $('w5mslab').textContent = wall ? 'wall-clock per frame' : 'NPU time, this frame';
+  $('w5mslab').textContent = wall ? 'wall-clock' : 'NPU';
   show(0);
   /* scene 6 */
   const ga = grade(S.agree === n, S.agree >= 0.9 * n), gc = grade(S.cos_min >= 0.9999, S.cos_min >= 0.98);
@@ -345,7 +345,7 @@ function applyRun(d) {
     kr.className = 'pill near'; kr.textContent = 'not graded';
     rt.style.display = 'none'; warn.style.display = 'block';
     warn.textContent = 'runtime timer unavailable; wall-clock incl. load and writes';
-    $('s6rsub').textContent = 'wall-clock ' + f2(S.npu_mean_ms) + ' ms per frame (one call / ' + n + ' frames); the ' + bud.toFixed(1) + ' ms budget is not judged on it';
+    $('s6rsub').textContent = 'wall-clock ' + f2(S.npu_mean_ms) + ' ms per frame (one call / ' + n + ' frames)';
     $('s6h2').textContent = 'Same answer on ' + S.agree + ' of ' + n + ' frames; NPU time not measured by the runtime this run';
   } else {
     const gr = grade(S.within_budget === S.npu_n, S.within_budget >= 0.9 * S.npu_n);
@@ -361,7 +361,7 @@ function applyRun(d) {
   $('r12a').textContent = S.agree + '/' + n;
   $('r12c').textContent = f6(S.cos_min);
   $('r12r').textContent = wall ? 'not timed' : f2(S.npu_mean_ms) + ' ms';
-  $('r12rsub').textContent = wall ? 'runtime timer unavailable this run' : 'mean NPU time per frame, budget ' + bud.toFixed(1) + ' ms';
+  $('r12rsub').textContent = wall ? 'runtime timer unavailable this run' : 'mean NPU time per frame vs ' + bud.toFixed(1) + ' ms';
   if (scenes[idx]) { setSteps(scenes[idx], step); enter(scenes[idx]); }
   document.dispatchEvent(new CustomEvent('deck:run', {detail: d}));
 }
@@ -433,7 +433,6 @@ def _scenes():
                   "<tspan data-v='budget'></tspan> ms: one frame at <tspan data-v='fps'></tspan> fps</text></svg>")
     phone_svg = ("<svg class='phone' viewBox='0 0 330 690' aria-hidden='true'>"
                  "<rect x='3' y='3' width='324' height='684' rx='44' fill='#24365E' stroke='#D9731A' stroke-width='6'/>"
-                 "<rect x='130' y='26' width='70' height='10' rx='5' fill='#1B2A4A'/>"
                  "<clipPath id='scr'><rect x='25' y='205' width='280' height='280' rx='6'/></clipPath>"
                  "<image id='s1img' x='25' y='205' width='280' height='280' clip-path='url(#scr)' preserveAspectRatio='xMidYMid slice'/>"
                  "</svg>")
@@ -457,12 +456,11 @@ def _scenes():
 <div id='w5mh' class='hm'>""" + "<i></i>" * 196 + """</div><div class='hmcap'>where its label comes from, per patch</div></div>
 <div class='mid5'><div class='screen'><img id='w5img' alt='current frame'><div id='w5wtag' class='wtag'>warm-up, excluded from stats</div></div>
 <div class='row'><span id='w5match' class='pill ok'></span><span id='w5fr' class='sm'></span></div>
-<div class='row'><span class='sm'>cosine, this frame</span><b id='w5cos'></b></div>
-<div class='row'><span id='w5mslab' class='sm'></span><b id='w5ms'></b></div>
+<div class='row'><span><span class='sm'>cosine </span><b id='w5cos'></b></span><span><span id='w5mslab' class='sm'></span> <b id='w5ms'></b></span></div>
 <div class='gauge'><div id='w5fill' class='fill'></div><div id='w5lim' class='lim'></div></div>
 <div class='gcap'><span>0 ms</span><span style='color:var(--gold)'><span data-v='budget'></span> ms budget</span><span id='w5gmax'></span></div></div>
 <div class='chan phocol'><h3>Phone NPU</h3><div id='w5lp' class='lab'></div><div id='w5t3p' class='t3'></div>
-<div id='w5mp' class='hm'>""" + "<i></i>" * 196 + """</div><div class='hmcap'>same split of the class score, from the NPU output</div></div>
+<div id='w5mp' class='hm'>""" + "<i></i>" * 196 + """</div></div>
 </div>
 <div id='w5track' class='track'></div>""",
         "s6": """<h2 id='s6h2'></h2>
@@ -484,7 +482,7 @@ def _scenes():
                             f"laptop faster on this small model; Real-ESRGAN x4 {rp['esrgan_npu']} on the NPU vs {rp['esrgan_cpu']} on the laptop; no power measured."),
         "s11": _placeholder("Semester 2: under 25 ms, then a physics head on these features",
                             "Q-shift fusion, a fused WKV op, newer QAIRT 16-bit, the trajectory head."),
-        "s12": f"""<h2>Thank you</h2>
+        "s12": f"""<h2>Thank you. Questions?</h2>
 <div class='rec'>
 <div><div id='r12a' class='mid'></div><div class='sub'>frames with the same answer, this run</div></div>
 <div><div id='r12c' class='mid'></div><div class='sub'>worst-frame feature cosine, this run</div></div>
@@ -492,7 +490,7 @@ def _scenes():
 </div>
 <p class='rep'>From the report: {rp['lat_unrolled']} to {rp['lat_cumsum_snpe']} to {rp['lat_qnn']} ms per frame; naive INT8 cosine {rp['int8_cos_cumsum']},
 mixed INT16/INT8 {rp['mixed_cos']} at {rp['mixed_mb']} MB vs {rp['fp32_mb']} MB.</p>
-<div class='repo'>Code: github.com/MagnumSolis/rwkv-edge. Questions welcome.</div>""",
+<div class='repo'>Code: github.com/MagnumSolis/rwkv-edge</div>""",
         "sA1": _placeholder("All measurements from this run", "every number of this run, with adb overhead kept apart from NPU time."),
         "sA2": _placeholder("How every number was made", "timing method, warm-up rule, cosine, preprocessing, sources."),
         "sA3": _placeholder("Every frame of this run", "the filmstrip, with labels, cosine and time per frame."),
