@@ -207,7 +207,7 @@ def d5(sp, R, thumbs):
 
 
 LABEL_CLIP = "06_label_change_corgi_to_sports_car.mp4"
-CONTRACT = {"run", "summary", "latency", "adb", "frames", "rebuilt_from"}
+CONTRACT = {"run", "summary", "latency", "adb", "frames", "rebuilt_from", "map0"}
 FRAME_KEYS = {"i", "p", "h", "m", "c", "ms", "w", "t3p", "t3h", "mp", "mh", "img"}
 
 
@@ -334,6 +334,33 @@ def d6(sp, run):
         srv.wait(timeout=10)
 
 
+REPORT_NUMBERS = ["0.283", "0.063", "0.9968", "7.78", "52.4", "23,007", "2,288", "521.0", "64.5", "26.7", "118.2", "26.0",
+                  "0.999995", "33/50", "50/50", "294 to 303 ms", "about 1.2 s", "85%", "about 7%"]
+FORBIDDEN = ["0.994", "AI Hub", "4.76", "watt", "Coming in the next build", "placeholder"]
+
+
+def d8(page):
+    print("D8 story scenes")
+    raw = dict(re.findall(r"<section class='scene' id='(\w+)'(.*?)</section>", page, re.S))
+    # visible text only: no tags, attributes, SVG coordinates or image data
+    secs = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", v)) for k, v in raw.items()}
+    missing = [sid for sid, _, _ in SCENES if sid not in secs]
+    bad = [f for f in FORBIDDEN if any(f.lower() in h.lower() for h in secs.values())]
+    check("no placeholder text, no host-emulation, AI Hub or power claims", not missing and not bad, f"found {bad}" if bad else "")
+    absent = [n for n in REPORT_NUMBERS if not any(n in h for h in secs.values())]
+    unlabelled = [(sid, n) for sid, h in secs.items() for n in REPORT_NUMBERS if n in h and "report" not in h.lower()]
+    check("every report number is on screen, in a scene that labels it 'report'", not absent and not unlabelled,
+          f"{len(REPORT_NUMBERS)} numbers" + (f"; absent {absent}" if absent else "") + (f"; unlabelled {unlabelled[:4]}" if unlabelled else ""))
+    no_illu = [sid for sid in ("s2", "s3", "s7") if "illustration" not in secs.get(sid, "").lower()]
+    check("'illustration' on scenes 2, 3 and 7", not no_illu, f"missing on {no_illu}" if no_illu else "")
+    notes = dict(re.findall(r"<section class='scene' id='(\w+)'[^>]*data-notes='([^']*)'", page))
+    timed = dict(re.findall(r"<section class='scene' id='(\w+)'[^>]*data-secs='(\d+)'", page))
+    thin = [sid for sid, _, _ in SCENES if notes.get(sid, "").count("\n") < 1 or "Q:" not in notes.get(sid, "")]
+    total = sum(int(v) for v in timed.values())
+    check("presenter notes on every scene: 2+ lines with a likely question", not thin and len(timed) == len(SCENES),
+          f"talk plan {total // 60}:{total % 60:02d} over {sum(1 for v in timed.values() if int(v))} timed scenes" + (f"; thin {thin}" if thin else ""))
+
+
 def d7(sp, path):
     print("D7 file:// fallback")
     with sp() as p:
@@ -359,6 +386,7 @@ def main(argv=None):
     print(f"run {run} ({R['run']['mode']}, {R['latency']['method']}); deck {path}")
     d1(page)
     d2(page, R)
+    d8(page)
     d3()
     sp = browser()
     if sp:
