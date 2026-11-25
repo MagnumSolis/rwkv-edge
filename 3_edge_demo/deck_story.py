@@ -64,9 +64,12 @@ NOTES = {
           "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.\n"
           "Q: Is it FP32 or fp16? A: Same FP32 graph; the QNN compiler runs it in fp16 on the NPU; outputs byte-identical to SNPE FP32 "
           "on 50/50 frames (report).",
-    "s9": "Each gate once: accuracy passed on both profiles, memory beat its target with the memory profile, latency is a near miss with the "
-          "speed profile.\n"
-          "Then this run's three numbers, and the 50-frame benchmark: 33 of 50 correct, the same class as the laptop on all 50.\n"
+    "s9": "Three results, left to right: accuracy passed (0.9968 at the lowest), memory beat its target (7.78 MB, 85% smaller), "
+          "latency is a near miss (26.7 ms, about 7% over 25 ms). Then the quiet line: this run's three numbers, live on the phone.\n"
+          "Two profiles behind these (report): the speed profile is the same FP32 graph, compiled to a QNN context binary (runs in fp16 on "
+          "the NPU): 26.7 ms, 26.7 MB, cosine 0.999995. The memory profile is mixed INT16/INT8: 118.2 ms, 7.78 MB, cosine 0.9968.\n"
+          "Q: How accurate is it as a classifier? A: Top-1 on the phone was 33/50 ImageNet frames correct, the same class as the laptop on "
+          "50/50 (report, 50-frame benchmark).\n"
           "Q: Why two profiles? A: This QAIRT has no native 16-bit NPU path, so the small mixed model takes a slow route. The fast one is "
           "the same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU).\n"
           "Q: Is the NPU ever faster than the laptop? A: On a heavy model, yes: Real-ESRGAN x4 (294 GMAC per frame) took 294 to 303 ms on the "
@@ -177,23 +180,21 @@ transition:width .7s ease-in-out .5s}
 #s8 .jr{grid-column:1/3}
 #s8 .jr svg{display:block}
 /* scene 9 */
-#s9 h2{margin-bottom:28px}
-#s9 table{border-collapse:collapse;width:100%}
-#s9 td,#s9 th{text-align:left;font-size:30px;padding:12px 18px 12px 0;border-bottom:1px solid var(--rule);vertical-align:top}
-#s9 th{font-size:26px;color:var(--steel);font-weight:400;vertical-align:bottom}
-#s9 th b{display:block;color:#fff;font-weight:600;font-size:30px}
-#s9 th.spd b{color:var(--phot)}
-#s9 td span{display:block;font-size:22px;color:var(--steel)}
-#s9 td.v{font-weight:600;font-size:36px;font-stretch:75%;font-variation-settings:"wdth" 75}
+#s9 h2{margin-bottom:80px}
+#s9 .res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:90px}
+#s9 .rb{border-top:4px solid var(--rule);padding-top:22px;min-width:0}
+#s9 .gt{display:flex;justify-content:space-between;align-items:center;font-size:36px;font-weight:600}
 #s9 .pill{white-space:nowrap}
-#s9 .rl{margin:10px 0 0}
-#s9 .low{display:grid;grid-template-columns:1080px 1fr;gap:70px;margin-top:40px}
-#s9 .run9 .k,#s9 .top9 .k{font-size:28px;color:var(--steel);margin-bottom:8px}
-#s9 .run9 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px}
-#s9 .run9 .mid{font-size:64px}
-#s9 .run9 .sub{font-size:22px;color:var(--steel);margin-top:4px}
-#s9 .top9 p{font-size:28px;line-height:1.4;color:var(--steel)}
-#s9 .top9 p b{color:#fff;font-weight:600}
+#s9 .big{margin:30px 0 18px;white-space:nowrap}
+#s9 .one{font-size:28px;line-height:1.3;color:#fff}
+#s9 .tg{font-size:25px;color:var(--steel);margin-top:10px}
+#s9 .run9{margin-top:110px;font-size:28px;color:var(--steel)}
+#s9 .run9 b{color:#fff;font-weight:600;white-space:nowrap}
+#s9 .run9 .pill{font-size:22px;margin-left:6px;vertical-align:2px}
+#s9 .src9{margin-top:14px}
+#s9 .run9 b.bad9{color:#E8807F}
+#sA1 .a1r{margin-top:34px;font-size:24px;line-height:1.45;color:var(--steel)}
+#sA1 .a1r b{color:#fff;font-weight:600}
 /* scene 10 */
 #s10 h2{margin-bottom:34px}
 #s10 .props{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -252,17 +253,13 @@ function applyStory(d) {
   $('r9c').innerHTML = f6(S.cos_min);
   const k9 = $('k9r');
   if (wall || dry) {
-    $('r9r').innerHTML = 'not timed'; k9.className = 'pill near'; k9.textContent = 'not graded';
-    $('r9rsub').textContent = dry ? 'a dry run has no NPU time' : 'runtime timer unavailable this run';
+    $('r9r').innerHTML = 'not timed'; k9.className = 'pill near'; k9.textContent = dry ? 'dry run' : 'timer unavailable';
   } else {
-    $('r9r').innerHTML = U(f2(S.npu_mean_ms), 'ms');
+    $('r9r').innerHTML = f2(S.npu_mean_ms) + ' ms';
     const g = grade(S.within_budget === S.npu_n, S.within_budget >= 0.9 * S.npu_n);
     k9.className = 'pill ' + g; k9.textContent = GWORD[g] + ' vs ' + S.budget_ms.toFixed(1) + ' ms';
-    $('r9rsub').textContent = 'mean NPU time per frame, runtime timer';
   }
-  const ga = grade(S.agree === n, S.agree >= 0.9 * n), gc = grade(S.cos_min >= 0.9999, S.cos_min >= 0.98);
-  $('k9a').className = 'pill ' + ga; $('k9a').textContent = GWORD[ga];
-  $('k9c').className = 'pill ' + gc; $('k9c').textContent = GWORD[gc];
+  $('r9a').classList.toggle('bad9', S.agree !== n);
   /* A1: every number of this run */
   const L = d.latency, p = istParts(runDate(d.run));
   const rows = [
@@ -573,26 +570,18 @@ SM8845 NPU (runs in fp16 on the NPU): the whole graph is one job. {rp['lat_qnn']
 <div class='jr' data-step='3'>{_svg_journey()}
 <p class='say' style='color:#F0A060;font-size:28px;font-weight:600;margin:0'>A near miss: {rp['lat_qnn']} ms is {rp['over']} over the 25 ms target, inside the 33.3 ms frame (report).</p></div>
 </div>""",
-        "s9": f"""<h2>Results: accuracy passed, memory beat its target, latency is a near miss</h2>
-<table>
-<tr><th>Gate</th><th>Target</th><th class='spd'><b>Speed profile</b>QNN context binary, fp16</th><th><b>Memory profile</b>mixed INT16/INT8</th><th>Result</th></tr>
-<tr><td>Accuracy<span>feature cosine vs FP32</span></td><td>≥ {rp['target_cos']}</td><td class='v'>{rp['qnn_cos']}</td><td class='v'>{rp['mixed_cos']}</td>
-<td><span class='pill ok'>pass</span></td></tr>
-<tr><td>Memory<span>model on the phone</span></td><td>{rp['target_size']} smaller<span>than {rp['fp32_mb']} MB FP32</span></td><td class='v'>{rp['qnn_mb']} MB</td>
-<td class='v'>{rp['mixed_mb']} MB<span>{rp['mem_cut']} smaller</span></td><td><span class='pill ok'>exceeded</span></td></tr>
-<tr><td>Latency<span>ms per frame</span></td><td>≤ {rp['target_ms']} ms</td><td class='v'>{rp['lat_qnn']} ms<span>{rp['over']} over the target</span></td>
-<td class='v'>{rp['mixed_ms']} ms</td><td><span class='pill near'>near miss</span></td></tr>
-</table>
-<p class='rlab rl'>Report numbers ({rp['src_report']}). Speed profile: the same FP32 graph, compiled to a QNN context binary (runs in fp16
-on the NPU). Accuracy holds on both profiles; memory is met by the memory profile, latency judged on the speed profile.</p>
-<div class='low'>
-<div class='run9'><div class='k'>This run, on the phone (<span data-v='clip'></span>)</div><div class='three'>
-<div><span id='k9a' class='pill'></span><div id='r9a' class='mid fit'></div><div class='sub'>frames with the same top-1 class</div></div>
-<div><span id='k9c' class='pill'></span><div id='r9c' class='mid fit'></div><div class='sub'>worst-frame feature cosine</div></div>
-<div><span id='k9r' class='pill'></span><div id='r9r' class='mid fit'></div><div id='r9rsub' class='sub'></div></div></div></div>
-<div class='top9'><div class='k'>Top-1, 50-frame benchmark (report)</div>
-<p><b>{rp['top1']}</b> ImageNet frames correct on the phone, the same class as the laptop on <b>{rp['same_class']}</b>.</p></div>
-</div>""",
+        "s9": f"""<h2>Accuracy and memory met their targets; latency is a near miss</h2>
+<div class='res'>
+<div class='rb'><div class='gt'><span>Accuracy</span><span class='pill ok'>pass</span></div><div class='big'>{rp['mixed_cos']}</div>
+<p class='one'>lowest (mixed INT16/INT8); {rp['qnn_cos']} on the speed profile</p><p class='tg'>target: cosine ≥ {rp['target_cos']}</p></div>
+<div class='rb'><div class='gt'><span>Memory</span><span class='pill ok'>exceeded</span></div><div class='big'>{rp['mixed_mb']}<span class='u'>MB</span></div>
+<p class='one'>{rp['mem_cut']} smaller than {rp['fp32_mb']} MB</p><p class='tg'>target: {rp['target_size']} smaller</p></div>
+<div class='rb'><div class='gt'><span>Latency</span><span class='pill near'>near miss</span></div><div class='big'>{rp['lat_qnn']}<span class='u'>ms</span></div>
+<p class='one'>{rp['over']} over</p><p class='tg'>target: ≤ {rp['target_ms']} ms per frame</p></div>
+</div>
+<p class='run9'>This run, live on the phone: <b id='r9a'></b> frames agree; worst-frame cosine <b id='r9c'></b>; mean NPU time <b id='r9r'></b>
+<span id='k9r' class='pill'></span></p>
+<p class='rlab src9'>Report numbers, 50-frame benchmark (docs/14 section 2, docs/18).</p>""",
         "s10": f"""<h2>Impact: what this could enable</h2>
 <div class='props'>
 <div class='prop'>{ic['private']}<b>Private</b><span>Frames never leave the phone.</span></div>
@@ -609,6 +598,10 @@ on the NPU). Accuracy holds on both profiles; memory is met by the memory profil
 <p class='notyet'>None of these applications is built yet. <span>What we measured is the backbone running on the phone.</span></p>""",
         "s11": """<div class='end'><h1 class='thx'>Thank you</h1><i class='rule'></i>
 <p class='who'>Lakshit Tanwar and Aditya Pradhan</p><p class='repo'>github.com/MagnumSolis/rwkv-edge</p></div>""",
-        "sA1": """<h2>Every number of this run</h2><div id='a1kv' class='kv'></div>""",
+        "sA1": f"""<h2>Every number of this run</h2><div id='a1kv' class='kv'></div>
+<div class='a1r'><b>From the report</b> (50-frame benchmark, docs/14 section 2, docs/18).
+Speed profile: the same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU): {rp['lat_qnn']} ms, {rp['qnn_mb']} MB,
+cosine {rp['qnn_cos']}. Memory profile: mixed INT16/INT8: {rp['mixed_ms']} ms, {rp['mixed_mb']} MB, cosine {rp['mixed_cos']}.
+Top-1 on the phone: {rp['top1']} ImageNet frames correct, the same class as the laptop on {rp['same_class']}.</div>""",
         "sA3": """<h2>Every frame of this run: click one to open it in the player</h2><div id='a3strip' class='strip'></div>""",
     }
