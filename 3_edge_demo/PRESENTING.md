@@ -19,12 +19,17 @@ It opens http://localhost:8765 in the Windows browser. Press `f` for full screen
 | Right, Space, PageDown | next build step, then next scene |
 | Left, PageUp | back |
 | 1 to 9, Home, End | jump to scene 1 to 9, first, last |
+| 1 then 0, 1 then 1 (quickly) | jump to scene 10 (Impact), 11 (Thank you) |
 | p | presenter notes, timer, target time per scene |
 | b | blank screen |
 | r | replay the scene's build |
 | f | full screen |
 | L | load a saved run (needs the server) |
 | k, comma, full stop | scene 5: play / pause, step one frame back / forward |
+
+Scenes 2 and 5 have their own buttons and sliders (scene 2: Attention / Bi-WKV, click a patch, the decay and
+image-side sliders; scene 5: patches, overlay, Play, scrubber, full screen, click the timeline). Using them never
+changes the slide. After dragging a slider, the arrow keys move slides again.
 
 Scene P (Pick a video): click a clip. A live run takes about 20 s; then the deck opens scene 4 with the new run.
 
