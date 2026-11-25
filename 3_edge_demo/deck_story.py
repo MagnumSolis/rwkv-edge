@@ -19,7 +19,7 @@ RP = dict(REPORT,
 
 # Target talk time per scene (seconds) and presenter notes: what to say, then likely questions with answers
 # (one "Q: ... A: ..." per line).
-SECS = {"s1": 30, "s2": 55, "s3": 45, "sP": 30, "s4": 30, "s5": 60, "s6": 50, "s7": 50, "s8": 70, "s9": 50,
+SECS = {"s1": 30, "s2": 55, "s3": 45, "sP": 30, "s4": 30, "s5": 60, "s6": 50, "s7": 50, "s8": 60, "s9": 45,
         "s10": 40, "s11": 30, "sA1": 0, "sA2": 0, "sA3": 0}
 NOTES = {
     "s1": "We put Vision-RWKV on the Hexagon NPU of a OnePlus 15R and checked it frame by frame against the laptop.\n"
@@ -54,12 +54,16 @@ NOTES = {
     "s7": "The recurrence reuses its state at every step, so rounding error compounds along the scan. The band is an illustration.\n"
           "Press right for the measured numbers: naive INT8 collapsed; INT16 activations with INT8 weights reached 0.9968 at 7.78 MB.\n"
           "Q: Why not INT8 everywhere? A: Tiny decay factors and large exponentials cannot share 256 levels.",
-    "s8": "The problem: naive INT8 ran 56.8 ms against 64.5 ms for FP32; four times fewer bits saved at most 12%. The mixed model was slower still.\n"
-          "Press right, the diagnosis: SNPE launches the 2,288 ops one at a time, about 21 microseconds each, so about 48 of the 64.5 ms is "
-          "launching, not maths. Like a checkout where each item takes one second to scan but three to hand over.\n"
-          "Press right, the fix: the same FP32 graph, compiled ahead of time to a QNN context binary (runs in fp16 on the NPU), is one NPU job. "
-          "26.7 ms, and the outputs are byte-identical to SNPE FP32 on 50 of 50 frames.\n"
-          "Press right, the journey: 521.0 to 64.5 to 26.7 ms. A near miss: about 7% over the 25 ms target, inside the 33.3 ms frame.\n"
+    "s8": "The problem: naive INT8 ran 56.8 ms against 64.5 ms for FP32 on SNPE: four times fewer bits, only about 12% faster. "
+          "(The mixed INT16/INT8 model was slower still: 118.2 ms.)\n"
+          "Press right, the finding: SNPE launches the 2,288 ops one at a time, about 21 microseconds each, so about 48 of the 64.5 ms is "
+          "launching, not maths. Dispatch-bound, not compute-bound: a checkout where each item is quick to scan but slow to hand over.\n"
+          "Press right, the fix: the split bar collapses into one block. One QNN binary runs the whole graph as one NPU job: 26.7 ms. "
+          "A near miss: about 7% over the 25 ms target, inside the gold 33.3 ms frame.\n"
+          "Q: How did you get from the original model to 64.5 ms? A: The cumsum rewrite: 23,007 ops became 2,288, bit-exact, and "
+          "521.0 ms became 64.5 ms (report). The full journey is 521.0 to 64.5 to 26.7 ms.\n"
+          "Q: What exactly is the QNN binary? A: The same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU); outputs "
+          "byte-identical to SNPE FP32 on 50/50 frames (report).\n"
           "Q: Why did quantization not help speed? A: The time went to launches, not arithmetic; fewer bits do not reduce the number of launches.\n"
           "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.\n"
           "Q: Is it FP32 or fp16? A: Same FP32 graph; the QNN compiler runs it in fp16 on the NPU; outputs byte-identical to SNPE FP32 "
@@ -163,22 +167,34 @@ input[type=range].rng:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px r
 #s7 .ms .sub{font-size:24px;color:var(--steel)}
 #s7 .ms .bad{color:#E8807F}
 /* scene 8 */
-#s8 h2{margin-bottom:24px}
-#s8 .g8{display:grid;grid-template-columns:1000px 1fr;gap:18px 60px}
-#s8 .say{font-size:23px;line-height:1.28;color:var(--steel);margin-bottom:12px}
-#s8 .say b{display:block;color:#fff;font-weight:600;font-size:28px;line-height:1.2;margin-bottom:2px}
-#s8 .say .an{display:block;margin-top:6px;color:#fff;font-style:normal}
-#s8 .trn{display:grid;grid-template-columns:220px 1fr;align-items:center;margin-bottom:12px}
-#s8 .trn .tl8{font-size:24px;color:var(--steel);line-height:1.2}
-#s8 .tr8{display:flex;height:46px;white-space:nowrap}
-#s8 .tr8 span{display:flex;height:100%}
-#s8 .tr8 .d{display:block;width:24px;height:100%;background:repeating-linear-gradient(45deg,#3A4E78 0 5px,#5B6F96 5px 8px);
-transition:width .7s ease-in-out .5s}
-#s8 .tr8 .c{display:block;width:8px;height:100%;background:var(--pho);box-shadow:1px 0 0 var(--pho)}
-#s8 .tr8.joined .d{width:0}
-#s8 .cap8{font-size:22px;color:var(--steel);margin:2px 0 0 220px}
-#s8 .jr{grid-column:1/3}
-#s8 .jr svg{display:block}
+#s8{--ms:19px}
+#s8 h2{margin-bottom:22px}
+#s8 .ax{font-size:24px;color:var(--steel);margin-bottom:16px}
+#s8 .bx{margin-bottom:46px}
+#s8 .br{display:grid;grid-template-columns:250px 1fr;align-items:center;margin-bottom:12px}
+#s8 .lb{font-size:26px;line-height:1.15}
+#s8 .trk{position:relative;display:flex;align-items:center;height:58px}
+#s8 .bar{display:block;flex:none;height:58px;background:var(--pho);overflow:hidden;white-space:nowrap}
+#s8 .bar em{display:block;font-style:normal;font-size:24px;font-weight:600;line-height:58px;padding:0 14px;overflow:hidden;text-overflow:ellipsis}
+#s8 .hat{background:repeating-linear-gradient(45deg,#3A4E78 0 6px,#5B6F96 6px 10px);color:#fff}
+#s8 .mth em{color:var(--navy)}
+#s8 .val{margin-left:16px;font-size:32px;font-weight:600;white-space:nowrap}
+#s8 .msg{font-size:28px;line-height:1.3;color:var(--steel)}
+#s8 .hd{font-size:40px;line-height:1.15;font-weight:600;color:var(--gold);margin:6px 0 4px}
+#s8 .hd2{font-size:32px;line-height:1.2;font-weight:600;margin-top:60px}
+#s8 .nm{color:var(--phot);font-weight:600}
+#s8c{display:flex;height:58px}
+#s8c .bar{transition:width .9s ease-in-out .35s}
+#s8c.joined .hat{width:0!important}
+#s8c.joined .mth{width:calc(26.7 * var(--ms))!important}
+#s8 .ref{position:absolute;top:-12px;bottom:-12px;width:0}
+#s8 .r25{left:calc(25 * var(--ms));border-left:3px dashed #fff}
+#s8 .r33{left:calc(33.3 * var(--ms));border-left:4px solid var(--gold)}
+#s8 .rl{position:absolute;top:72px;font-size:22px;white-space:nowrap}
+#s8 .r25l{right:calc(100% - 25 * var(--ms) + 10px)}
+#s8 .r33l{left:calc(33.3 * var(--ms) + 12px);color:var(--gold);font-weight:600}
+#s8 .v27{position:absolute;left:calc(33.3 * var(--ms) + 24px);margin:0;opacity:0;transition:opacity .4s ease-out 1.1s}
+#s8c.joined~.v27{opacity:1}
 /* scene 9 */
 #s9 h2{margin-bottom:80px}
 #s9 .res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:90px}
@@ -231,7 +247,7 @@ transition:width .7s ease-in-out .5s}
 #sA3 .fr b{color:#fff;font-weight:600}
 #sA3 .fr.mis b{color:#E8807F}
 #sA3 .fr.warm img{outline:3px solid var(--steel)}
-@media print{#s3 .sweep{left:110px}#s8 #s8q .d{width:0!important}}
+@media print{#s3 .sweep{left:110px}#s8c .hat{width:0!important}#s8c .mth{width:calc(26.7 * var(--ms))!important}#s8 .v27{opacity:1!important}}
 """
 
 JS = r"""
@@ -331,7 +347,7 @@ $('wkw').addEventListener('input', wkDraw);
 $('wkres').addEventListener('input', wkCost);
 guard($('s2'));
 wkDraw(); wkCost();
-HOOK.s8 = {step(k) { $('s8q').classList.toggle('joined', k >= 2); }};
+HOOK.s8 = {step(k) { $('s8c').classList.toggle('joined', k >= 2); }};
 """
 
 
@@ -393,84 +409,10 @@ def _svg_band():
     return "".join(g) + "</svg>"
 
 
-def _svg_ms():
-    """Scene 8: ms per frame on the phone (report), one bar per variant; step 1 splits the FP32 bar into launches
-    and maths, step 2 adds the QNN binary row. Gold = 33.3 ms frame, dashed = 25 ms target."""
-    # every label has a fixed slot sized for wide fallback fonts (DejaVu Sans) and a data-max the JS enforces
-    W, l, r, top, rh, gap = 1000, 330, 130, 46, 50, 14
-    xmax = 130.0
-    X = lambda v: l + (W - l - r) * v / xmax  # noqa: E731
-    rows = [(["FP32, SNPE"], RP["lat_cumsum_snpe"], None), (["naive INT8, SNPE"], RP["int8_ms"], None),
-            (["mixed INT16/INT8, SNPE"], RP["mixed_ms"], None), (["FP32 graph,", "one QNN binary (fp16)"], RP["lat_qnn"], 2)]
-    H = top + len(rows) * (rh + gap) + 28
-    y_of = lambda i: top + i * (rh + gap)  # noqa: E731
-    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='ms per frame on the phone, report numbers'>",
-         "<defs><pattern id='h8' width='8' height='8' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'>"
-         "<rect width='8' height='8' fill='#3A4E78'/><rect width='3' height='8' fill='#6F86B0'/></pattern></defs>",
-         f"<text x='0' y='24' font-size='23' fill='#C9D3E3' data-max='{W}'>ms per frame on the phone, cumsum graph (report)</text>"]
-    for i, (lab, v, st) in enumerate(rows):
-        y, fv = y_of(i), float(v)
-        a = f" data-step='{st}'" if st else ""
-        vx = max(X(fv), X(33.3)) + 12  # value label clear of the reference lines
-        if len(lab) == 1:
-            name = f"<text x='0' y='{y + 33}' font-size='22' fill='#FFFFFF' data-max='{l - 12}'>{lab[0]}</text>"
-        else:
-            name = "".join(f"<text x='0' y='{y + 21 + 25 * k}' font-size='21' fill='#FFFFFF' data-max='{l - 12}'>{s}</text>"
-                           for k, s in enumerate(lab))
-        g.append(f"<g{a}>{name}<rect x='{l}' y='{y}' width='{X(fv) - l:.1f}' height='{rh}' rx='3' fill='#D9731A'/>"
-                 f"<text x='{vx:.1f}' y='{y + 35}' font-size='28' font-weight='600' fill='#FFFFFF' data-max='{W - vx:.0f}'>{v} ms</text></g>")
-    # step 1: the FP32 bar is mostly launches
-    y, dm, x64 = y_of(0), float(RP["dispatch_ms"]), X(float(RP["lat_cumsum_snpe"]))
-    g.append(f"<g data-step='1'><rect x='{l}' y='{y}' width='{X(dm) - l:.1f}' height='{rh}' rx='3' fill='url(#h8)'/>"
-             f"<text x='{l + 10}' y='{y + 33}' font-size='22' font-weight='600' fill='#FFFFFF' data-max='{X(dm) - l - 20:.0f}'>launches</text>"
-             f"<text x='{(X(dm) + x64) / 2:.1f}' y='{y + 32}' font-size='19' font-weight='600' text-anchor='middle' fill='#1B2A4A' "
-             f"data-max='{x64 - X(dm) - 8:.0f}'>maths</text></g>")
-    yb = top + len(rows) * (rh + gap) - gap
-    g.append(f"<line x1='{X(33.3):.1f}' y1='{top - 8}' x2='{X(33.3):.1f}' y2='{yb + 6}' stroke='#C9A227' stroke-width='4'/>"
-             f"<line x1='{X(25):.1f}' y1='{top - 8}' x2='{X(25):.1f}' y2='{yb + 6}' stroke='#FFFFFF' stroke-width='2.5' stroke-dasharray='8 7'/>"
-             f"<text x='{X(33.3) + 8:.1f}' y='{yb + 26}' font-size='21' font-weight='600' fill='#C9A227'>33.3 ms frame</text>"
-             f"<text x='{X(25) - 8:.1f}' y='{yb + 26}' font-size='21' text-anchor='end' fill='#FFFFFF'>25 ms target</text>")
-    return "".join(g) + "</svg>"
-
-
-def _svg_journey():
-    """Scene 8 step 3: report latencies 521.0 -> 64.5 -> 26.7 ms on a log axis, with the 25 ms target and the 33.3 ms line."""
-    W, H, l, r, y = 1680, 200, 40, 60, 118
-    lo, hi = math.log10(10), math.log10(700)
-    X = lambda v: l + (W - l - r) * (math.log10(v) - lo) / (hi - lo)  # noqa: E731
-    pts = [(float(RP["lat_unrolled"]), RP["lat_unrolled"], f"original graph, {RP['ops_unrolled']} ops"),
-           (float(RP["lat_cumsum_snpe"]), RP["lat_cumsum_snpe"], f"cumsum rewrite, {RP['ops_cumsum']} ops, bit-exact"),
-           (float(RP["lat_qnn"]), RP["lat_qnn"], "one QNN binary (fp16)")]
-    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='latency journey, report numbers, log scale'>",
-         f"<text x='0' y='22' font-size='23' fill='#C9D3E3'>The journey: ms per frame on the phone (report; log scale)</text>",
-         f"<line x1='{l}' y1='{y}' x2='{W - r}' y2='{y}' stroke='#3A4E78' stroke-width='6' stroke-linecap='round'/>"]
-    for v in (10, 100):
-        g.append(f"<line x1='{X(v):.1f}' y1='{y - 10}' x2='{X(v):.1f}' y2='{y + 10}' stroke='#5B6F96' stroke-width='2'/>"
-                 f"<text x='{X(v):.1f}' y='{y + 72}' font-size='20' text-anchor='middle' fill='#8C9BB8'>{v} ms</text>")
-    g.append(f"<line x1='{X(25):.1f}' y1='{y - 18}' x2='{X(25):.1f}' y2='{y + 30}' stroke='#FFFFFF' stroke-width='2.5' stroke-dasharray='7 6'/>"
-             f"<text x='{X(25) - 8:.1f}' y='{y + 52}' font-size='21' text-anchor='end' fill='#FFFFFF'>25 ms target</text>"
-             f"<line x1='{X(33.3):.1f}' y1='{y - 18}' x2='{X(33.3):.1f}' y2='{y + 30}' stroke='#C9A227' stroke-width='4'/>"
-             f"<text x='{X(33.3) + 8:.1f}' y='{y + 52}' font-size='21' font-weight='600' fill='#C9A227'>33.3 ms frame</text>")
-    for (a, _, _), (b, _, _) in zip(pts, pts[1:]):
-        g.append(f"<line x1='{X(a) - 22:.1f}' y1='{y}' x2='{X(b) + 30:.1f}' y2='{y}' stroke='#D9731A' stroke-width='6'/>"
-                 f"<path d='M{X(b) + 18:.1f},{y - 12} L{X(b) + 34:.1f},{y} L{X(b) + 18:.1f},{y + 12}' fill='none' stroke='#D9731A' "
-                 f"stroke-width='5' transform='rotate(180 {X(b) + 26:.1f} {y})'/>")
-    # labels never share space: 26.7 extends left of its dot, 64.5 right of its dot, 521.0 is centred; each has a slot (data-max)
-    x0, x1, x2 = X(pts[2][0]), X(pts[1][0]), X(pts[0][0])
-    half = min(W - x2, 250) - 4  # the 521.0 label is centred and may use this much either side
-    slots = [("middle", x2, 2 * half),
-             ("start", x1 - 14, (x2 - half) - (x1 - 14) - 24),
-             ("end", x0 + 14, x0 + 14 - l)]
-    for k, (v, s, lab) in enumerate(pts):
-        anchor, tx, mx = slots[k]
-        g.append(f"<circle cx='{X(v):.1f}' cy='{y}' r='14' fill='{'#D9731A' if k == 2 else '#1B2A4A'}' stroke='#D9731A' stroke-width='5'/>"
-                 f"<text x='{tx:.1f}' y='{y - 52}' font-size='34' font-weight='600' text-anchor='{anchor}' fill='#FFFFFF' data-max='{mx:.0f}'>{s} ms</text>"
-                 f"<text x='{tx:.1f}' y='{y - 26}' font-size='21' text-anchor='{anchor}' fill='#C9D3E3' data-max='{mx:.0f}'>{lab}</text>")
-    return "".join(g) + "</svg>"
-
-
-def _train(n=24):
-    return "".join("<span><i class='d'></i><i class='c'></i></span>" for _ in range(n))
+def _bar(ms, kind="", text=""):
+    """Scene 8: one HTML bar segment, its width in ms (CSS --ms px per ms). Text inside wraps nowhere and is clipped, so a
+    wide fallback font can never push it over the next segment."""
+    return f"<i class='bar {kind}' style='width:calc({float(ms):.1f} * var(--ms))'>{f'<em>{text}</em>' if text else ''}</i>"
 
 
 ICON = "fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'"
@@ -552,24 +494,21 @@ and grown along the whole scan. Decay factors e<sup>−w</sup> are small and e<s
 <div class='mid'>{rp['mixed_cos']}</div><div class='sub'>cosine; {rp['mixed_mb']} MB, {rp['mem_cut']} smaller than {rp['fp32_mb']} MB FP32</div>
 <p class='rlab' style='margin-top:30px'>All three: report numbers, device outputs ({rp['src_report']}).</p>
 </div></div>""",
-        "s8": f"""<h2>Latency: dispatch, not compute</h2>
-<div class='g8'>
-<div>{_svg_ms()}</div>
-<div><p class='say'><b>Quantized, still slow</b>Naive INT8 ran {rp['int8_ms']} ms against {rp['lat_cumsum_snpe']} ms for FP32: four times fewer bits
-saved at most {rp['int8_saved']}. The mixed INT16/INT8 model was even slower (report).</p>
-<p class='say' data-step='1'><b>The diagnosis: dispatch-bound</b>SNPE launches the {rp['ops_cumsum']} ops one at a time, about {rp['dispatch_us']} µs each:
-about {rp['dispatch_ms']} of the {rp['lat_cumsum_snpe']} ms is launching, not maths (report).
-<i class='an'>Like a checkout where each item takes a second to scan and three to hand over.</i></p></div>
-<div data-step='1'>
-<div class='trn'><div class='tl8'>SNPE: one launch per op</div><div class='tr8'>{_train()}</div></div>
-<div class='trn' data-step='2'><div class='tl8'>QNN binary: one NPU job</div><div id='s8q' class='tr8'>{_train()}</div></div>
-<p class='cap8'><b class='illu'>Illustration</b>: 24 of the {rp['ops_cumsum']} ops, to scale with the report averages. Hatched: launch; orange: maths.</p></div>
-<div data-step='2'><p class='say'><b>The fix: one NPU job</b>The same FP32 graph, compiled ahead of time to a QNN context binary for the
-SM8845 NPU (runs in fp16 on the NPU): the whole graph is one job. {rp['lat_qnn']} ms, outputs byte-identical to SNPE FP32 on
-{rp['same_class']} frames (report).</p></div>
-<div class='jr' data-step='3'>{_svg_journey()}
-<p class='say' style='color:#F0A060;font-size:28px;font-weight:600;margin:0'>A near miss: {rp['lat_qnn']} ms is {rp['over']} over the 25 ms target, inside the 33.3 ms frame (report).</p></div>
-</div>""",
+        "s8": f"""<h2>Quantizing didn't make it faster: the phone was busy launching ops, not computing</h2>
+<p class='ax'>ms per frame on the phone, cumsum graph (report)</p>
+<div class='bx'>
+<div class='br'><span class='lb'>FP32, SNPE</span><span class='trk'>{_bar(rp['lat_cumsum_snpe'])}<b class='val'>{rp['lat_cumsum_snpe']} ms</b></span></div>
+<div class='br'><span class='lb'>naive INT8, SNPE</span><span class='trk'>{_bar(rp['int8_ms'])}<b class='val'>{rp['int8_ms']} ms</b></span></div>
+<p class='msg'>4× fewer bits, only about {rp['int8_saved']} faster (report).</p></div>
+<div class='bx' data-step='1'>
+<div class='br'><span class='lb'>FP32, SNPE</span><span class='trk'>{_bar(rp['dispatch_ms'], 'hat', f"about {rp['dispatch_ms']} ms launching {rp['ops_cumsum']} ops, one at a time")}{_bar(float(rp['lat_cumsum_snpe']) - float(rp['dispatch_ms']), 'mth', 'maths')}<b class='val'>{rp['lat_cumsum_snpe']} ms</b></span></div>
+<p class='hd'>Dispatch-bound, not compute-bound.</p>
+<p class='msg'>Like a checkout where each item is quick to scan but slow to hand over (report: about {rp['dispatch_us']} µs per launch).</p></div>
+<div class='bx' data-step='2'>
+<div class='br'><span class='lb'>one QNN binary</span><span class='trk fix'><span id='s8c' class='col'>{_bar(rp['dispatch_ms'], 'hat')}{_bar(float(rp['lat_cumsum_snpe']) - float(rp['dispatch_ms']), 'mth')}</span>
+<i class='ref r25'></i><i class='ref r33'></i><span class='rl r25l'>25 ms target</span><span class='rl r33l'>33.3 ms frame</span><b class='val v27'>{rp['lat_qnn']} ms</b></span></div>
+<p class='hd2'>One QNN binary: the whole graph as one NPU job: {rp['lat_qnn']} ms.</p>
+<p class='msg nm'>Near miss, {rp['over']} over 25 ms (report).</p></div>""",
         "s9": f"""<h2>Accuracy and memory met their targets; latency is a near miss</h2>
 <div class='res'>
 <div class='rb'><div class='gt'><span>Accuracy</span><span class='pill ok'>pass</span></div><div class='big'>{rp['mixed_cos']}</div>
