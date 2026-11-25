@@ -111,9 +111,9 @@ body.dry .badge{border-color:var(--bad)}
 #sP .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
 .tile{display:block;text-align:left;background:var(--deep);border:2px solid transparent;border-radius:var(--r);padding:0 0 12px;cursor:pointer;overflow:hidden}
 .tile:hover,.tile:focus-visible{border-color:var(--gold);outline:none}
-.tile img{display:block;width:100%;height:226px;object-fit:cover;background:var(--navy)}
+.tile img{display:block;width:100%;height:212px;object-fit:cover;background:var(--navy)}
 .tile .tt{display:block;font-size:30px;font-weight:600;padding:10px 16px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tile .cr{display:block;font-size:20px;color:var(--steel);padding:2px 16px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .cr{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:20px;line-height:1.3;min-height:2.6em;color:var(--steel);padding:2px 16px 0;overflow:hidden}
 .tile.up{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;border:2px dashed var(--rule);background:none;min-height:300px;box-sizing:border-box}
 .tile.up input{position:absolute;opacity:0;width:1px;height:1px}
 .tile.up .plus{font-size:80px;line-height:1;padding:0 16px;color:var(--steel)}
@@ -131,7 +131,7 @@ body.dry .badge{border-color:var(--bad)}
 .st.on{color:#fff}.st.on b{color:var(--gold)}
 .st.ok{color:#fff}
 .st.lap.ok .n,.st.lap.on .n{color:var(--lapt)}.st.pho.ok .n,.st.pho.on .n{color:var(--phot)}
-#pBar{position:absolute;left:120px;right:120px;bottom:72px;height:22px;background:var(--deep);border-radius:3px;overflow:hidden;display:none}
+#pBar{position:relative;height:22px;margin-top:44px;background:var(--deep);border-radius:3px;overflow:hidden;display:none}
 #sP.running #pBar,#sP.done #pBar{display:block}
 #pBar i{position:absolute;top:0;bottom:0}
 #pBar i.lap{background:var(--lap)}#pBar i.pho{background:var(--pho)}#pBar i.res{background:var(--steel)}
@@ -184,7 +184,7 @@ border:2px solid var(--gold);border-radius:var(--r);padding:24px;z-index:8}
 #s5 .stats{display:grid;grid-template-columns:1fr 1fr;gap:20px;width:480px;margin-top:12px}
 #s5 .stats .k{font-size:24px;color:var(--steel)}
 #s5 .stats .v{font-size:44px;line-height:1.05;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
-#s5 .stats div:last-child{text-align:right}
+#s5 .stats>div:last-child{text-align:right}
 #s5 .gauge{position:relative;width:480px;height:14px;flex:none;background:var(--deep);border-radius:3px;margin-top:14px}
 #s5 .gauge .fill{position:absolute;left:0;top:0;bottom:0;background:var(--pho);border-radius:3px}
 #s5 .gauge .lim{position:absolute;top:-8px;bottom:-8px;width:4px;background:var(--gold)}
@@ -485,9 +485,9 @@ function applyRun(d) {
   $('t4call').innerHTML = oh.call_ms == null ? 'not run' : U(fms(oh.call_ms), 'ms');
   $('t4pull').innerHTML = oh.pull_ms == null ? 'not run' : U(fms(oh.pull_ms), 'ms');
   $('t4wall').innerHTML = U((S.total_wall_ms / 1000).toFixed(1), 's');
-  $('t4callsub').textContent = dry ? 'not run (dry run)' : (wall ? 'load, ' + n + ' executes and output writes; per-frame timer unavailable'
+  $('t4callsub').textContent = dry ? 'no device in a dry run' : (wall ? 'load, ' + n + ' executes and output writes; per-frame timer unavailable'
     : 'load, ' + n + ' executes and output writes; the executes alone: ' + fms(npuSum) + ' ms (runtime timer)');
-  $('t4pushsub').textContent = oh.binary_pushed ? 'inputs plus the model binary' : (dry ? 'not run (dry run)' : n + ' raw frames and the list, one call; model already on the phone');
+  $('t4pushsub').textContent = oh.binary_pushed ? 'inputs plus the model binary' : (dry ? '' : n + ' raw frames and the list, one call; model already on the phone');
   /* scene 5 */
   $('w5h2').textContent = S.agree === n ? 'Phone and laptop agree on all ' + n + ' frames' : 'Phone and laptop agree on ' + S.agree + ' of ' + n + ' frames';
   $('w5track').innerHTML = trackSVG(d);
@@ -527,7 +527,7 @@ function applyRun(d) {
   /* appendix A2 */
   const L = d.latency;
   const base = s => String(s || 'n/a').replace(/(?:~|\/)[^\s,;()]*\/([^\/\s,;()]+)/g, '$1');
-  $('m2t').innerHTML = '<b>NPU time:</b> ' + esc(L.label) + '. Source: ' + esc(base(L.source)) + '.' + (L.note ? ' ' + esc(base(L.note)) + '.' : '');
+  $('m2t').innerHTML = '<b>NPU time:</b> ' + esc(L.label) + '. Source: ' + esc(base(L.source)) + (L.note ? ' (' + esc(base(L.note)) + ')' : '') + '.';
   $('m2w').innerHTML = '<b>Warm-up:</b> frame 0 (' + f2(L.warmup_ms) + ' ms) is shown but left out of the mean, p95, frame rate and budget count.';
   document.querySelectorAll('#sA2 .cr li').forEach(li => li.classList.toggle('cur', li.dataset.f === d.run.clip_name));
   if (scenes[idx]) { fitAll(scenes[idx]); setSteps(scenes[idx], step); enter(scenes[idx]); }
@@ -553,12 +553,12 @@ async function initPick() {
     const j = await api('/api/clips');
     $('pNote').textContent = j.dry ? 'Rehearsal server: every run is a dry run (no phone).' : '';
     $('pTiles').innerHTML = j.clips.map(c => '<button class="tile" data-clip="' + esc(c.file) + '"><img src="/clips/' + encodeURIComponent(c.poster) +
-      '" alt=""><span class="tt">' + esc(c.subject) + '</span><span class="cr">' + esc(c.credit) + '</span></button>').join('') +
+      '" alt=""><span class="tt">' + esc(c.title || c.subject) + '</span><span class="cr">' + esc(c.credit) + '</span></button>').join('') +
       '<label class="tile up" id="pUp"><input type="file" accept="video/mp4" id="pFile"><span class="plus">+</span><span class="tt">Choose another video</span><span class="cr">an mp4 from this laptop</span></label>';
     $('pTiles').querySelectorAll('button.tile').forEach(b => b.addEventListener('click', e => {
       e.stopPropagation(); b.blur();
       const c = j.clips.find(x => x.file === b.dataset.clip);
-      startRun({clip: c.file}, {subject: c.subject, poster: '/clips/' + encodeURIComponent(c.poster)});
+      startRun({clip: c.file}, {subject: c.title || c.subject, poster: '/clips/' + encodeURIComponent(c.poster)});
     }));
     $('pFile').addEventListener('change', e => {
       const f = e.target.files[0]; e.target.blur(); if (!f) return;
@@ -700,7 +700,8 @@ def load_clips(path=CLIPS_JSON):
 def clip_credit(c):
     """Short tile credit and the full A2 credit line for one clips.json entry."""
     srcs = c.get("sources") or [c.get("source", {})]
-    short = "; ".join(f"{s.get('author', '?')}, {s.get('licence', '?')}" for s in srcs)
+    who = [re.sub(r"\s*\(.*?\)", "", s.get("author", "?")) for s in srcs]  # "X (Youtube account)" -> "X"
+    short = "; ".join(f"{w}, {s.get('licence', '?')}" for w, s in zip(who, srcs))
     full = "; ".join(f"'{s.get('page', '').rsplit('File:', 1)[-1].replace('_', ' ')}' by {s.get('author', '?')}, "
                      f"{s.get('licence', '?')}, Wikimedia Commons" for s in srcs)
     return short, full + "."

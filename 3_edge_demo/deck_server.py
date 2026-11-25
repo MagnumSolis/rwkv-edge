@@ -166,7 +166,8 @@ class Deck:
             if not (self.clips_dir / c["file"]).exists():
                 continue
             short, _ = clip_credit(c)
-            out.append({"file": c["file"], "poster": c.get("poster"), "subject": c.get("subject", c["file"]), "credit": short,
+            out.append({"file": c["file"], "poster": c.get("poster"), "subject": c.get("subject", c["file"]),
+                        "title": c.get("title"), "credit": short,
                         "duration_s": c.get("duration_s"), "labels": c.get("laptop_labels"), "edited": c.get("edited", False)})
         return out
 
@@ -228,7 +229,9 @@ class Deck:
             stop = [l for l in job.lines if re.search(r"STOP|Error|error:|Traceback|not found|unauthorized", l)]
             where = STAGE_NAMES.get(STAGES[max(job.stage_i, 0)], "the run")
             msg = f"The run stopped during {where} (exit code {rc})." + (f" {stop[-1].strip()[:240]}" if stop else "")
-            job.finish(type="error", message=msg, rc=rc, tail=job.lines[-15:])
+            keep = [l if len(l) <= 160 else l[:157] + "..." for l in job.lines
+                    if not re.match(r"\s*(configuration:|built with|lib\w+\s+\d)", l)]  # drop ffmpeg's build banner
+            job.finish(type="error", message=msg, rc=rc, tail=keep[-15:])
 
 
 def make_handler(deck):
@@ -342,7 +345,7 @@ def make_handler(deck):
                 c = names.get(str(req.get("clip", "")))
                 if c is None:
                     return self._send(400, {"error": f"unknown clip {req.get('clip')!r}; choose one of {sorted(names)}"})
-                clip, subject = deck.clips_dir / c["file"], c["subject"]
+                clip, subject = deck.clips_dir / c["file"], c.get("title") or c["subject"]
             job = deck.start(clip, subject)
             if job is None:
                 return self._send(409, {"error": "a run is already going", "job": deck.job.id})
