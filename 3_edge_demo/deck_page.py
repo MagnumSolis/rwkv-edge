@@ -1,25 +1,37 @@
 """Scene-based presentation deck for the video demo: one offline HTML file that IS the talk.
 
-render_deck(R, thumbs, rebuilt_from=None) -> str
+render_deck(R, thumbs, rebuilt_from=None, clips=None) -> str
   R      = the results dict video_demo.py writes as results.json (schema: VIDEO_DEMO_DESIGN.md B5)
   thumbs = list of JPEG bytes, one per frame
+  clips  = the demo clips manifest (clips.json) for the credits in appendix A2; default: read
+           /mnt/c/rwkv-demo-clips/clips.json if it exists. Not run-specific.
 
-Design rules (VIDEO_DEMO_DESIGN.md Part B and the P1 brief):
+Design rules (VIDEO_DEMO_DESIGN.md Part B and the P1/P2 briefs):
 - A fixed 1920x1080 stage, scaled to the window with a CSS transform (letterboxed), so the layout
-  never reflows on an unknown projector.
+  never reflows on an unknown projector. Scenes 5 and 6 are flex columns and big numbers are fitted
+  to their box (fit()), so a wider fallback font pushes content down instead of overlapping it.
 - Blue = laptop FP32 reference, orange = phone NPU, on every scene. Gold = the 33.3 ms budget line.
 - Everything run-specific lives in <script type=application/json id=ddata> and is drawn by ONE JS
-  function, applyRun(data). A local server can later call applyRun(newRun) without a reload.
-  The only run-specific thing outside ddata is the body class 'dry' (a no-JS / print fallback that
-  applyRun overrides).
+  function, applyRun(data). deck_server.py calls applyRun(newRun) without a reload. The only
+  run-specific thing outside ddata is the body class 'dry' (a no-JS / print fallback that applyRun
+  overrides).
+- Times are shown in Asia/Kolkata. A run's timestamp is read with its results.json 'tz' offset
+  (runs without one are taken as +0530).
+- Served by deck_server.py (http): scene P lists the clips and starts live runs, following the
+  server's stage events. Opened as a file: scene P says how to start the server; the rest works.
 - Report numbers come from video_page.REPORT, always labelled as report numbers.
 - Keys: right / space / PageDown next step or scene; left / PageUp back; Home first; 1-9 jump;
-  p presenter overlay; b blank; r replay; f full screen. Scene 5: k play / pause, ',' '.' step.
+  p presenter overlay; b blank; r replay; f full screen; L load a saved run (served only).
+  Scene 5: k play / pause, ',' '.' step.
 No external src / href, no CDN, no web fonts (Bahnschrift ships with Windows).
 """
 import json
+import re
+from pathlib import Path
 
 from video_page import MAX_PAGE_BYTES, REPORT, _e, _uri
+
+CLIPS_JSON = Path("/mnt/c/rwkv-demo-clips/clips.json")
 
 # (id, short title for navigation, presenter notes). Numbering is final (P1 brief, step 4).
 SCENES = [
@@ -28,8 +40,10 @@ SCENES = [
     ("s2", "Problem and targets", "Vision-RWKV: cost grows linearly with the number of patches, not with its square. "
      "NPUs want integers; RWKV breaks under standard post-training quantization (RWKVQuant). Targets: cosine >= 0.98, about 75% smaller, <= 25 ms."),
     ("s3", "What the model does", "Six stages. Steps 2 to 5 run on the NPU; step 6, the classifier, runs on the laptop for both outputs."),
-    ("sP", "Pick a video", "Pick a clip. One live run takes about 16 to 20 s from this laptop (P0b measured 16.3 s)."),
-    ("s4", "Run replay", "The adb sequence of this run, one row per call, with its time. One qnn-net-run call for all frames."),
+    ("sP", "Pick a video", "Click a clip. A live run takes about 16 to 20 s from this laptop; talk through the stages as they fill. "
+     "On an error, press L or pick a saved run from the list."),
+    ("s4", "Run replay", "The adb sequence of this run, one row per call, with its time. One qnn-net-run call for all frames; "
+     "push and pull are the test setup, not the model."),
     ("s5", "Watch it", "k pauses, comma and full stop step one frame. Point at the two labels, the cosine, and the gauge against the "
      "gold budget line. The maps are an exact per-patch split of the class score, not attention. Frame 0 is the warm-up."),
     ("s6", "Verdict", "Three numbers first, then press right for the per-frame bars. Frame 0 is the warm-up and is excluded. "
@@ -41,13 +55,13 @@ SCENES = [
     ("s11", "Semester 2", "Q-shift fusion (about 900 ops) toward < 25 ms; fused WKV op; newer QAIRT 16-bit; trajectory head on these features."),
     ("s12", "Thank you", "Recap the three run numbers and the report journey, then take questions. Appendix scenes follow."),
     ("sA1", "All measurements", "Every number of this run, for questions."),
-    ("sA2", "Method", "How each number was made, with sources. Examiners ask how it was timed."),
+    ("sA2", "Method", "How each number was made, with sources, and the video credits. Examiners ask how it was timed."),
     ("sA3", "Filmstrip", "Every frame of this run."),
 ]
 
 CSS = r"""
 :root{--navy:#1B2A4A;--deep:#24365E;--lap:#2E75B6;--pho:#D9731A;--gold:#C9A227;--ok:#1A7F37;--near:#D9731A;--bad:#C93C3C;
---ink:#FFFFFF;--steel:#C9D3E3;--rule:#3A4E78;--r:6px}
+--ink:#FFFFFF;--steel:#C9D3E3;--rule:#3A4E78;--r:6px;--lapt:#6FA8DC;--phot:#F0A060}
 html,body{margin:0;height:100%;background:#0E1626;overflow:hidden}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:var(--navy);color:var(--ink);
 font-family:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;font-size:28px;line-height:1.35;
@@ -55,13 +69,16 @@ font-variant-numeric:tabular-nums;overflow:hidden}
 .scene{position:absolute;inset:0;padding:96px 120px 72px;box-sizing:border-box;display:none;overflow:hidden}
 .scene.on{display:block}
 h1{font-size:120px;line-height:1.0;font-weight:600;margin:0;font-stretch:75%;font-variation-settings:"wdth" 75;letter-spacing:-.5px}
-h2{font-size:56px;line-height:1.12;font-weight:600;margin:0 0 44px;max-width:1500px}
-p{margin:0}
-.lead{font-size:40px;line-height:1.25;color:var(--steel);max-width:1100px}
+h2{font-size:56px;line-height:1.12;font-weight:600;margin:0 0 44px;max-width:1500px;text-wrap:balance}
+p{margin:0;text-wrap:pretty}
 .sm{font-size:24px;color:var(--steel)}
-.big{font-size:120px;line-height:1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
-.mid{font-size:80px;line-height:1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
-.lapc{color:#6FA8DC}.phoc{color:#F0A060}
+.big{font-size:120px;line-height:1.05;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
+.mid{font-size:80px;line-height:1.05;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
+.fit{white-space:nowrap;overflow:hidden}
+.u{font-size:.45em;margin-left:.18em;font-weight:600}
+.nw{white-space:nowrap}
+.hy{display:inline-block}
+body.bahn .hy{transform:scaleX(.6);margin:0 -.1em}
 .drybar{display:none;position:absolute;left:0;right:0;top:0;height:44px;background:var(--bad);color:#fff;font-size:24px;
 line-height:44px;padding-left:120px;font-weight:600;z-index:5}
 body.dry .drybar{display:block}
@@ -69,6 +86,7 @@ body.dry .drybar{display:block}
 [data-step].shown{opacity:1}
 .pill{display:inline-block;border-radius:var(--r);padding:2px 14px;font-size:24px;font-weight:600;color:#fff;background:var(--rule)}
 .pill.ok{background:var(--ok)}.pill.near{background:var(--near)}.pill.bad{background:var(--bad)}
+button{font:inherit;color:inherit}
 /* scene 1 */
 #s1 .phone{position:absolute;right:200px;top:150px;width:330px;height:690px}
 #s1 h1{margin-top:40px}
@@ -88,46 +106,116 @@ body.dry .badge{border-color:var(--bad)}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 @keyframes draw{from{stroke-dashoffset:1240}to{stroke-dashoffset:0}}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(201,162,39,.7)}100%{box-shadow:0 0 0 22px rgba(201,162,39,0)}}
+/* scene P */
+#sP .lead{font-size:30px;color:var(--steel);margin:-24px 0 28px;max-width:1500px}
+#sP .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.tile{display:block;text-align:left;background:var(--deep);border:2px solid transparent;border-radius:var(--r);padding:0 0 12px;cursor:pointer;overflow:hidden}
+.tile:hover,.tile:focus-visible{border-color:var(--gold);outline:none}
+.tile img{display:block;width:100%;height:226px;object-fit:cover;background:var(--navy)}
+.tile .tt{display:block;font-size:30px;font-weight:600;padding:10px 16px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .cr{display:block;font-size:20px;color:var(--steel);padding:2px 16px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.up{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;border:2px dashed var(--rule);background:none;min-height:300px;box-sizing:border-box}
+.tile.up input{position:absolute;opacity:0;width:1px;height:1px}
+.tile.up .plus{font-size:80px;line-height:1;padding:0 16px;color:var(--steel)}
+#sP .note{font-size:30px;color:var(--steel);border-left:6px solid var(--rule);padding-left:24px;max-width:1200px}
+#pRun{display:none;grid-template-columns:640px 1fr;gap:60px}
+#sP.running #pRun,#sP.done #pRun{display:grid}
+#sP.running #pPick,#sP.done #pPick,#sP.error #pPick{display:none}
+#pRun .poster{width:640px;height:360px;object-fit:cover;border-radius:var(--r);background:var(--deep);display:block}
+#pRun .who{font-size:30px;font-weight:600;margin-top:14px}
+#pRun .el{font-size:120px;line-height:1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
+#pRun .msg{font-size:30px;color:var(--steel);margin:8px 0 26px;min-height:40px}
+.st{display:grid;grid-template-columns:52px 1fr 130px;align-items:baseline;font-size:30px;padding:8px 0;border-bottom:1px solid var(--rule);color:var(--steel)}
+.st .n{font-size:24px}
+.st b{font-weight:600;text-align:right}
+.st.on{color:#fff}.st.on b{color:var(--gold)}
+.st.ok{color:#fff}
+.st.lap.ok .n,.st.lap.on .n{color:var(--lapt)}.st.pho.ok .n,.st.pho.on .n{color:var(--phot)}
+#pBar{position:absolute;left:120px;right:120px;bottom:72px;height:22px;background:var(--deep);border-radius:3px;overflow:hidden;display:none}
+#sP.running #pBar,#sP.done #pBar{display:block}
+#pBar i{position:absolute;top:0;bottom:0}
+#pBar i.lap{background:var(--lap)}#pBar i.pho{background:var(--pho)}#pBar i.res{background:var(--steel)}
+#pErr{display:none}
+#sP.error #pErr{display:grid;grid-template-columns:1fr 620px;gap:60px}
+#pErr .why{font-size:40px;font-weight:600;margin-bottom:16px}
+#pErr pre{margin:0;font:22px/1.35 Bahnschrift,"Segoe UI",system-ui,sans-serif;white-space:pre-wrap;word-break:break-all;color:var(--steel);
+background:var(--deep);border-radius:var(--r);padding:18px 22px;max-height:600px;overflow:hidden}
+.again{margin-top:20px;background:none;border:2px solid var(--steel);border-radius:var(--r);padding:6px 20px;font-size:28px;cursor:pointer}
+.runs h3{font-size:30px;font-weight:600;margin:0 0 10px}
+.runs button{display:grid;grid-template-columns:1fr auto;gap:4px 16px;width:100%;text-align:left;background:var(--deep);border:2px solid transparent;
+border-radius:var(--r);padding:10px 16px;margin-bottom:10px;cursor:pointer;font-size:24px}
+.runs button:hover,.runs button:focus-visible{border-color:var(--gold);outline:none}
+.runs button span{color:var(--steel)}
+#runsov{display:none;position:absolute;right:120px;top:96px;width:680px;max-height:880px;overflow:hidden;background:var(--navy);
+border:2px solid var(--gold);border-radius:var(--r);padding:24px;z-index:8}
+#runsov.on{display:block}
+/* scene 4 */
+#s4 .wrap4{display:grid;grid-template-columns:1080px 1fr;gap:80px}
+#s4 .term{background:var(--deep);border-radius:var(--r);padding:22px 30px;min-height:560px;box-sizing:border-box}
+.tl{display:grid;grid-template-columns:56px 1fr 150px;font-size:28px;line-height:1.55;color:var(--steel);opacity:0}
+.tl.in{opacity:1}
+.tl .n{font-size:24px;color:#8C9BB8}
+.tl .ms{text-align:right;color:#fff}
+.tl.key .w,.tl.key .ms{color:var(--phot);font-weight:600}
+.tot{margin-bottom:26px}
+.tot .k{font-size:28px;color:var(--steel)}
+.tot .k2{font-size:24px;color:var(--steel)}
 /* scene 5 */
-#s5 .cols{display:grid;grid-template-columns:460px 1fr 460px;gap:40px;height:700px}
+#s5.on{display:flex;flex-direction:column}
+#s5 h2{margin-bottom:34px}
+#s5 .cols{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:460px 1fr 460px;grid-template-rows:100%;gap:40px}
+#s5 .chan{overflow:hidden}
 #s5 .chan h3{font-size:28px;font-weight:600;margin:0 0 6px}
-#s5 .lapcol h3{color:#6FA8DC}#s5 .phocol h3{color:#F0A060}
-#s5 .phocol{text-align:left}
-#s5 .lab{font-size:56px;line-height:1.05;font-weight:600;min-height:118px;font-stretch:75%;font-variation-settings:"wdth" 75}
+#s5 .lapcol h3{color:var(--lapt)}#s5 .phocol h3{color:var(--phot)}
+#s5 .lab{font-size:56px;line-height:1.1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75;margin-bottom:14px}
 .t3 div{display:grid;grid-template-columns:1fr 110px;font-size:26px;margin-top:6px;color:var(--steel)}
+.t3 div span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t3 .tr{grid-column:1/3;height:8px;background:var(--deep);border-radius:2px;margin-top:3px}
 .t3 .tr b{display:block;height:100%;border-radius:2px}
 .lapcol .t3 .tr b{background:var(--lap)}.phocol .t3 .tr b{background:var(--pho)}
 .hm{display:grid;grid-template-columns:repeat(14,20px);grid-auto-rows:20px;width:280px;border:4px solid;border-radius:var(--r);overflow:hidden;margin-top:22px}
 .lapcol .hm{border-color:var(--lap)}.phocol .hm{border-color:var(--pho)}
 .hmcap{font-size:24px;color:var(--steel);margin-top:8px}
-#s5 .mid5{display:flex;flex-direction:column;align-items:center}
-#s5 .screen{position:relative;width:480px;height:480px;border-radius:var(--r);overflow:hidden;background:var(--deep)}
+#s5 .mid5{display:flex;flex-direction:column;align-items:center;overflow:hidden}
+#s5 .screen{position:relative;width:440px;height:440px;flex:none;border-radius:var(--r);overflow:hidden;background:var(--deep)}
 #s5 .screen img{width:100%;height:100%;display:block}
 #s5 .wtag{position:absolute;left:12px;top:12px;font-size:24px;background:rgba(27,42,74,.85);padding:2px 12px;border-radius:var(--r);display:none}
-#s5 .row{display:flex;justify-content:space-between;width:480px;margin-top:16px;font-size:28px;align-items:baseline}
-#s5 .row b{font-size:40px;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
-#s5 .gauge{position:relative;width:480px;height:14px;background:var(--deep);border-radius:3px;margin-top:12px}
+#s5 .row{display:flex;justify-content:space-between;align-items:center;width:480px;margin-top:14px;font-size:24px}
+#s5 .stats{display:grid;grid-template-columns:1fr 1fr;gap:20px;width:480px;margin-top:12px}
+#s5 .stats .k{font-size:24px;color:var(--steel)}
+#s5 .stats .v{font-size:44px;line-height:1.05;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
+#s5 .stats div:last-child{text-align:right}
+#s5 .gauge{position:relative;width:480px;height:14px;flex:none;background:var(--deep);border-radius:3px;margin-top:14px}
 #s5 .gauge .fill{position:absolute;left:0;top:0;bottom:0;background:var(--pho);border-radius:3px}
-#s5 .gauge .lim{position:absolute;top:-10px;bottom:-10px;width:4px;background:var(--gold)}
-#s5 .gcap{width:480px;display:flex;justify-content:space-between;font-size:24px;color:var(--steel);margin-top:12px}
-#s5 .track{position:absolute;left:120px;right:120px;bottom:64px;height:96px;cursor:pointer}
+#s5 .gauge .lim{position:absolute;top:-8px;bottom:-8px;width:4px;background:var(--gold)}
+#s5 .gcap{width:480px;display:flex;justify-content:space-between;font-size:24px;color:var(--steel);margin-top:10px;white-space:nowrap}
+#s5 .track{flex:none;height:96px;margin-top:18px;cursor:pointer}
 body.wall #s5 .gauge .fill{background:var(--steel)}
 /* scene 6 */
-#s6 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:60px;margin-top:8px}
+#s6.on{display:flex;flex-direction:column}
+#s6 h2{margin-bottom:36px}
+#s6 .kpis{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:60px}
 #s6 .q{font-size:30px;color:var(--steel);margin-bottom:10px}
-#s6 .kpi .big{margin:16px 0 10px}
-#s6 .kpi .sub{font-size:28px;color:var(--steel);max-width:480px}
-#s6 .kpi .warn{font-size:30px;line-height:1.2;color:#F0A060;margin:16px 0 10px;font-weight:600}
-#s6 .chart{position:absolute;left:120px;right:120px;bottom:64px;height:400px}
+#s6 .kpi .big{margin:14px 0 8px}
+#s6 .kpi .sub{font-size:28px;line-height:1.3;color:var(--steel);max-width:480px}
+#s6 .kpi .warn{font-size:30px;line-height:1.2;color:var(--phot);margin:16px 0 10px;font-weight:600;max-width:480px}
+#s6 .chart{flex:1 1 auto;min-height:220px;margin-top:28px}
+#s6 .chart svg{display:block;width:100%;height:100%}
 #s6 .bar{transform-box:fill-box;transform-origin:50% 100%;transition:transform .3s ease-out}
 #s6 .chart.pre .bar{transform:scaleY(0)}
-/* placeholders and scene 12 */
+/* placeholders, scene 12, appendix A2 */
 .coming{font-size:30px;color:var(--steel);border-left:6px solid var(--rule);padding-left:24px;max-width:1100px}
-#s12 .rec{display:grid;grid-template-columns:repeat(3,1fr);gap:60px;margin-top:20px}
+#s12 .rec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:60px;margin-top:20px}
 #s12 .rec .sub{font-size:28px;color:var(--steel);margin-top:8px}
 #s12 .rep{margin-top:70px;font-size:30px;color:var(--steel);line-height:1.6}
 #s12 .repo{position:absolute;left:120px;bottom:72px;font-size:30px}
+#sA2 .two{display:grid;grid-template-columns:1fr 720px;gap:70px}
+#sA2 ul{margin:0;padding:0 0 0 26px}
+#sA2 .m li{font-size:28px;line-height:1.35;margin-bottom:14px}
+#sA2 .m b{font-weight:600}
+#sA2 .cr h3{font-size:30px;font-weight:600;margin:0 0 10px}
+#sA2 .cr li{font-size:22px;line-height:1.35;color:var(--steel);margin-bottom:10px}
+#sA2 .cr li.cur{color:#fff}
 /* presenter + blank (window coordinates, not scaled) */
 #presenter{display:none;position:fixed;right:16px;bottom:16px;width:560px;max-height:70vh;overflow:auto;background:#0E1626;color:#fff;
 border:2px solid var(--gold);border-radius:6px;padding:16px 20px;font:18px/1.45 Bahnschrift,"Segoe UI",system-ui,sans-serif;z-index:20}
@@ -140,9 +228,11 @@ border:2px solid var(--gold);border-radius:6px;padding:16px 20px;font:18px/1.45 
  html,body{overflow:visible;height:auto;background:var(--navy);-webkit-print-color-adjust:exact;print-color-adjust:exact}
  #stage{position:static;transform:none!important;height:auto;overflow:visible}
  .scene{display:block!important;position:relative;width:1920px;height:1080px;break-after:page;page-break-after:always;background:var(--navy)}
+ #s5.scene,#s6.scene{display:flex!important;flex-direction:column}
  [data-step]{opacity:1!important}
+ .tl{opacity:1!important}
  #s6 .chart.pre .bar{transform:none!important}
- #presenter,#blank{display:none!important}
+ #presenter,#blank,#runsov{display:none!important}
  *{animation:none!important;transition:none!important}
 }
 """
@@ -150,19 +240,36 @@ border:2px solid var(--gold);border-radius:6px;padding:16px 20px;font:18px/1.45 
 JS = r"""
 const $ = id => document.getElementById(id);
 const RM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SERVED = location.protocol === 'http:' || location.protocol === 'https:';
 const stage = $('stage');
 const scenes = Array.from(document.querySelectorAll('.scene'));
 let idx = 0, step = 0, D = null, cur = 0, timer = null, t0 = Date.now();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const f2 = v => (v == null ? 'n/a' : (+v).toFixed(2)), f6 = v => (v == null ? 'n/a' : (+v).toFixed(6));
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fms = v => (v == null ? 'n/a' : Math.round(v).toLocaleString('en-US'));
+const U = (v, u) => v + '<span class="u">' + u + '</span>';
 
-/* ---------- stage fit ---------- */
+/* ---------- stage fit, font check ---------- */
 function fit() {
   const s = Math.min(innerWidth / 1920, innerHeight / 1080);
   stage.style.transform = 'translate(' + (innerWidth - 1920 * s) / 2 + 'px,' + (innerHeight - 1080 * s) / 2 + 'px) scale(' + s + ')';
 }
 addEventListener('resize', fit); fit();
+function hasFont(name) {
+  const c = document.createElement('canvas').getContext('2d'), t = 'Vision-RWKV 0123456789 mmmwwwiii';
+  c.font = '72px monospace'; const a = c.measureText(t).width;
+  c.font = '72px "' + name + '", monospace'; return c.measureText(t).width !== a;
+}
+window.DECK_FONT_OK = hasFont('Bahnschrift');
+document.body.classList.toggle('bahn', window.DECK_FONT_OK);
+/* shrink nowrap text (.fit) until it fits its box: a wider fallback font must never overlap */
+function fitEl(el) {
+  el.style.fontSize = '';
+  if (!el.clientWidth) return;
+  let s = parseFloat(getComputedStyle(el).fontSize); const min = s * 0.45;
+  while (el.scrollWidth > el.clientWidth + 1 && s > min) { s *= 0.94; el.style.fontSize = s.toFixed(1) + 'px'; }
+}
+function fitAll(root) { root.querySelectorAll('.fit').forEach(fitEl); }
 
 /* ---------- scene engine ---------- */
 const steps = sc => Array.from(sc.querySelectorAll('[data-step]')).sort((a, b) => a.dataset.step - b.dataset.step);
@@ -174,11 +281,13 @@ function go(i, k) {
   if (old && HOOK[old.id] && HOOK[old.id].leave) HOOK[old.id].leave();
   scenes.forEach((s, j) => s.classList.toggle('on', j === i));
   idx = i; step = k || 0;
+  fitAll(scenes[i]);
   setSteps(scenes[i], step);
   history.replaceState(null, '', '#' + scenes[i].id);
   enter(scenes[i]);
   presenter();
 }
+const goId = id => go(scenes.findIndex(s => s.id === id), 0);
 function enter(sc) { if (HOOK[sc.id] && HOOK[sc.id].enter) HOOK[sc.id].enter(); }
 function next() { const sc = scenes[idx]; if (step < maxStep(sc)) { step++; setSteps(sc, step); presenter(); } else if (idx < scenes.length - 1) go(idx + 1, 0); }
 function prev() { const sc = scenes[idx]; if (step > 0) { step--; setSteps(sc, step); presenter(); } else if (idx > 0) go(idx - 1, maxStep(scenes[idx - 1])); }
@@ -189,12 +298,14 @@ function presenter() {
     '<div>' + esc(sc.dataset.notes) + '</div>' +
     '<div class="k">elapsed ' + Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0') +
     (maxStep(sc) ? ', step ' + step + ' of ' + maxStep(sc) : '') + '<br>next: ' + (nx ? esc(nx.dataset.title) : 'end') +
-    '<br>keys: right/space next, left back, 1-9 jump, b blank, r replay, f full screen' + (sc.id === 's5' ? ', k play, , . step' : '') + '</div>';
+    '<br>keys: right/space next, left back, 1-9 jump, b blank, r replay, f full screen, L saved runs' + (sc.id === 's5' ? ', k play, , . step' : '') +
+    (window.DECK_FONT_OK ? '' : '<br><b>Bahnschrift not found: layout uses a fallback font</b>') + '</div>';
 }
 setInterval(presenter, 1000);
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key, inW = scenes[idx].id === 's5';
+  const k = e.key, tg = e.target.tagName, inW = scenes[idx].id === 's5';
+  if ((tg === 'BUTTON' || tg === 'INPUT' || tg === 'LABEL') && (k === ' ' || k === 'Enter')) return;  /* let the control act */
   if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') { e.preventDefault(); next(); }
   else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); prev(); }
   else if (k === 'Home') go(0, 0);
@@ -204,6 +315,8 @@ document.addEventListener('keydown', e => {
   else if (k === 'b') $('blank').classList.toggle('on');
   else if (k === 'r') { setSteps(scenes[idx], step); enter(scenes[idx]); }
   else if (k === 'f') { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); }
+  else if (k === 'l' || k === 'L') toggleRuns();
+  else if (k === 'Escape') $('runsov').classList.remove('on');
   else if (inW && k === 'k') togglePlay();
   else if (inW && k === ',') { stopPlay(); show((cur - 1 + D.frames.length) % D.frames.length); }
   else if (inW && k === '.') { stopPlay(); show((cur + 1) % D.frames.length); }
@@ -211,22 +324,35 @@ document.addEventListener('keydown', e => {
 
 /* ---------- helpers ---------- */
 function countUp(el, to, fmt, ms) {
-  if (RM) { el.textContent = fmt(to); return; }
-  const s = performance.now(), from = 0;
+  el.innerHTML = fmt(to); fitEl(el);                 /* size for the final text, then count */
+  if (RM) return;
+  const s = performance.now();
   (function tick(now) {
     const u = Math.min(1, (now - s) / (ms || 700)), e = 1 - Math.pow(1 - u, 3);
-    el.textContent = fmt(from + (to - from) * e);
+    el.innerHTML = fmt(to * e);
     if (u < 1) requestAnimationFrame(tick);
   })(s);
 }
-function badgeText(d) {
-  const ts = d.run.timestamp || '', y = +ts.slice(0, 4), mo = +ts.slice(4, 6), dd = +ts.slice(6, 8), hh = ts.slice(9, 11), mi = ts.slice(11, 13);
-  if (d.run.mode === 'dry') return 'DRY RUN, simulated phone, ' + dd + ' ' + MON[mo - 1] + ' ' + y;
-  const now = new Date();
-  const today = now.getFullYear() === y && now.getMonth() + 1 === mo && now.getDate() === dd;
-  if (today && !d.rebuilt_from) return 'LIVE RUN, 15R, today ' + hh + ':' + mi;
-  return 'SAVED RUN, ' + dd + ' ' + MON[mo - 1] + ' ' + y + (d.rebuilt_from ? ', rebuilt' : '');
+/* run time in Asia/Kolkata: the timestamp is local to the launcher, 'tz' gives its offset (+0530 if absent) */
+const TZ = 'Asia/Kolkata';
+function istParts(date) {
+  const o = {};
+  new Intl.DateTimeFormat('en-GB', {timeZone: TZ, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+    .formatToParts(date).forEach(p => { o[p.type] = p.value; });
+  return o;
 }
+function runDate(run) {
+  const ts = run.timestamp || '', tz = run.tz || '+0530', sg = tz[0] === '-' ? -1 : 1, off = sg * (+tz.slice(1, 3) * 60 + +tz.slice(3, 5));
+  return new Date(Date.UTC(+ts.slice(0, 4), +ts.slice(4, 6) - 1, +ts.slice(6, 8), +ts.slice(9, 11), +ts.slice(11, 13), +ts.slice(13, 15)) - off * 60000);
+}
+function badgeText(d) {
+  const p = istParts(runDate(d.run)), n = istParts(new Date());
+  const day = p.day + ' ' + p.month + ' ' + p.year;
+  if (d.run.mode === 'dry') return 'DRY RUN, simulated phone, ' + day;
+  if (p.year === n.year && p.month === n.month && p.day === n.day && !d.rebuilt_from) return 'LIVE RUN, 15R, today ' + p.hour + ':' + p.minute;
+  return 'SAVED RUN, ' + day + (d.rebuilt_from ? ', rebuilt' : '');
+}
+function runWhen(r) { const p = istParts(runDate(r)); return p.day + ' ' + p.month + ', ' + p.hour + ':' + p.minute; }
 function grade(ok, near) { return ok ? 'ok' : (near ? 'near' : 'bad'); }
 const GWORD = {ok: 'pass', near: 'near', bad: 'fail'};
 /* evidence ramp: luminance only (navy to steel to white), so blue and orange keep their channel meaning */
@@ -247,9 +373,11 @@ function top3(id, t3) {
     (100 * p).toFixed(1) + '%</b><span class="tr"><b style="width:' + (100 * p).toFixed(1) + '%"></b></span></div>').join('');
 }
 function show(k) {
-  const f = D.frames[k], S = D.summary; cur = k;
+  const f = D.frames[k]; cur = k;
   $('w5img').src = f.img;
-  $('w5lh').textContent = f.h; $('w5lp').textContent = f.p;
+  const lh = $('w5lh'), lp = $('w5lp'), ch = lh.textContent !== f.h || lp.textContent !== f.p;
+  lh.textContent = f.h; lp.textContent = f.p;
+  if (ch) { fitEl(lh); fitEl(lp); }
   top3('w5t3h', f.t3h); top3('w5t3p', f.t3p);
   const all = f.mh.concat(f.mp).slice().sort((a, b) => a - b);
   const lo = Math.min(0, all[0]), hi = all[Math.floor(0.98 * (all.length - 1))];
@@ -257,7 +385,7 @@ function show(k) {
   const m = $('w5match'); m.className = 'pill ' + (f.m ? 'ok' : 'bad'); m.textContent = f.m ? 'same class' : 'different class';
   $('w5fr').textContent = 'frame ' + k + ' of ' + (D.frames.length - 1);
   $('w5cos').textContent = f6(f.c);
-  $('w5ms').textContent = f2(f.ms) + ' ms';
+  $('w5ms').innerHTML = U(f2(f.ms), 'ms');
   $('w5wtag').style.display = f.w ? 'block' : 'none';
   $('w5fill').style.width = Math.min(100, 100 * f.ms / D.gmax) + '%';
   const ph = $('w5head'); if (ph) ph.setAttribute('transform', 'translate(' + (D.tx0 + (k + 0.5) * D.tfw) + ',0)');
@@ -273,8 +401,7 @@ function trackSVG(d) {
   for (const [who, labs, col, y] of lanes) {
     g += '<text x="0" y="' + (y + 27) + '" font-size="26" fill="' + (who === 'Laptop' ? '#6FA8DC' : '#F0A060') + '" font-weight="600">' + who + '</text>';
     for (const [s, e, lab] of segs(labs)) {
-      const x = x0 + s * fw, w = (e - s) * fw;
-      const gp = s > 0 ? 6 : 0;
+      const x = x0 + s * fw, w = (e - s) * fw, gp = s > 0 ? 6 : 0;
       g += '<rect x="' + (x + gp).toFixed(1) + '" y="' + y + '" width="' + Math.max(w - gp, 1).toFixed(1) + '" height="' + lane + '" rx="4" fill="' + col + '"><title>' + who + ': ' + esc(lab) + ', frames ' + s + ' to ' + (e - 1) + '</title></rect>';
       if (w > 120) g += '<text x="' + (x + gp + 12).toFixed(1) + '" y="' + (y + 26) + '" font-size="24" font-weight="600" fill="#fff">' + esc(lab) + '</text>';
     }
@@ -286,10 +413,10 @@ function trackSVG(d) {
 }
 
 /* ---------- scene 6: bars ---------- */
-function barsSVG(d) {
-  const W = 1680, H = 400, l = 70, r = 20, t = 50, b = 44, fr = d.frames, n = fr.length, bud = d.summary.budget_ms, wall = d.latency.method === 'wall';
+function barsSVG(d, H) {
+  H = H || 400; const W = 1680, l = 70, r = 20, t = 50, b = 44, fr = d.frames, n = fr.length, bud = d.summary.budget_ms, wall = d.latency.method === 'wall';
   const ms = fr.map(f => f.ms), hi = Math.max(Math.max(...ms), bud) * 1.2, bw = (W - l - r) / n, Y = v => t + (H - t - b) * (1 - v / hi);
-  let g = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="NPU time per frame against the budget">';
+  let g = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMinYMax meet" role="img" aria-label="time per frame against the budget">';
   const stepv = hi > 60 ? 20 : 10;
   for (let v = 0; v <= hi; v += stepv) g += '<line x1="' + l + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - r) + '" y2="' + Y(v).toFixed(1) + '" stroke="#3A4E78" stroke-width="1"/><text x="' + (l - 12) + '" y="' + (Y(v) + 8).toFixed(1) + '" font-size="24" text-anchor="end" fill="#C9D3E3">' + v + '</text>';
   fr.forEach((f, i) => {
@@ -299,21 +426,45 @@ function barsSVG(d) {
     g += '<rect class="bar' + (f.w ? ' warm' : '') + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + fill + '"' + extra + ' style="transition-delay:' + dl + 'ms"><title>frame ' + i + ': ' + f2(f.ms) + ' ms' + (f.w ? ' (warm-up, excluded)' : '') + '</title></rect>';
     if (i % 10 === 0) g += '<text x="' + (l + (i + 0.5) * bw).toFixed(1) + '" y="' + (H - b + 32) + '" font-size="24" text-anchor="middle" fill="#C9D3E3">' + i + '</text>';
   });
-  const w0 = fr.findIndex(f => f.w);
-  if (w0 >= 0 && !wall) g += '<text x="' + l + '" y="' + (Y(bud) - 14).toFixed(1) + '" font-size="24" fill="#C9D3E3" paint-order="stroke" stroke="#1B2A4A" stroke-width="6">hollow bar: frame ' + w0 + ', the warm-up, excluded</text>';
   g += '<line x1="' + l + '" y1="' + Y(bud).toFixed(1) + '" x2="' + (W - r) + '" y2="' + Y(bud).toFixed(1) + '" stroke="var(--gold)" stroke-width="4"/>';
-  g += '<text x="' + (W - r) + '" y="' + (wall ? 26 : (Y(bud) - 14).toFixed(1)) + '" font-size="28" font-weight="600" text-anchor="end" fill="var(--gold)" paint-order="stroke" stroke="#1B2A4A" stroke-width="6">' + bud.toFixed(1) + ' ms budget at ' + d.run.fps + ' fps</text>';
-  g += '<text x="0" y="24" font-size="24" fill="#C9D3E3">' + (wall ? 'wall-clock per frame (ms), incl. model load and output writes; not graded' : 'NPU time per frame (ms), ' + esc(d.latency.method === 'runtime' ? 'runtime timer' : d.latency.method)) + '</text>';
+  /* captions live in the strip above the plot: nothing can sit on a bar or on the KPI text */
+  const w0 = fr.findIndex(f => f.w);
+  const capL = (wall ? 'Wall-clock ms per frame, incl. model load and output writes; not graded'
+                     : (d.latency.method === 'runtime' ? 'NPU ms per frame, runtime timer' : 'NPU ms per frame, ' + esc(d.latency.method))) +
+               (w0 >= 0 && !wall ? '. Hollow bar: frame ' + w0 + ', the warm-up, excluded' : '');
+  g += '<text x="0" y="26" font-size="24" fill="#C9D3E3">' + capL + '</text>';
+  g += '<text x="' + (W - r) + '" y="26" font-size="26" font-weight="600" text-anchor="end" fill="var(--gold)">Gold line: ' + bud.toFixed(1) + ' ms budget at ' + d.run.fps + ' fps</text>';
   g += '<text x="' + (W - r) + '" y="' + (H - 2) + '" font-size="24" text-anchor="end" fill="#C9D3E3">frame</text>';
   return g + '</svg>';
+}
+
+/* ---------- scene 4: run replay ---------- */
+const KEYROW = /^(push inputs|qnn-net-run|pull outputs)/;
+function replayHTML(d) {
+  return d.adb.map((c, i) => '<div class="tl' + (KEYROW.test(c.what) ? ' key' : '') + '"><span class="n">' + String(i + 1).padStart(2, '0') +
+    '</span><span class="w" data-t="' + esc(c.what) + '"></span><span class="ms">' + (c.ms == null ? 'dry' : fms(c.ms) + ' ms') + '</span></div>').join('');
+}
+let typeT = [];
+function typeRows() {
+  typeT.forEach(clearTimeout); typeT = [];
+  const rows = Array.from(document.querySelectorAll('#r4 .tl'));
+  rows.forEach((r, i) => {
+    const w = r.querySelector('.w'), t = w.dataset.t;
+    if (RM) { r.classList.add('in'); w.textContent = t; return; }
+    r.classList.remove('in'); w.textContent = '';
+    typeT.push(setTimeout(() => {
+      r.classList.add('in'); const s = performance.now();
+      (function tick(now) { const u = Math.min(1, (now - s) / 140); w.textContent = t.slice(0, Math.ceil(t.length * u)); if (u < 1) requestAnimationFrame(tick); })(s);
+    }, i * 55));
+  });
 }
 
 /* ---------- applyRun: every run-specific thing on every scene ---------- */
 function applyRun(d) {
   stopPlay();
   D = d;
-  const S = d.summary, n = S.n, bud = S.budget_ms, wall = d.latency.method === 'wall';
-  document.body.classList.toggle('dry', d.run.mode === 'dry');
+  const S = d.summary, n = S.n, bud = S.budget_ms, wall = d.latency.method === 'wall', dry = d.run.mode === 'dry', oh = S.overhead || {};
+  document.body.classList.toggle('dry', dry);
   document.body.classList.toggle('wall', wall);
   d.gmax = Math.max(Math.max(...d.frames.map(f => f.ms)), bud) * 1.25;
   const V = {
@@ -324,20 +475,31 @@ function applyRun(d) {
   document.querySelectorAll('[data-v]').forEach(el => { if (V[el.dataset.v] != null) el.textContent = V[el.dataset.v]; });
   /* scene 1 */
   $('s1img').setAttribute('href', d.frames[0].img);
+  /* scene 4 */
+  const nadb = d.adb.length;
+  $('s4h2').textContent = dry ? 'Dry run: the ' + nadb + ' adb calls a live run sends; no device was used'
+    : 'All ' + n + ' frames ran in one NPU call of ' + (oh.call_ms / 1000).toFixed(2) + ' s, model load included';
+  $('r4').innerHTML = replayHTML(d);
+  const npuSum = d.frames.reduce((a, f) => a + f.ms, 0);
+  $('t4push').innerHTML = oh.push_ms == null ? 'not run' : U(fms(oh.push_ms + (oh.bin_push_ms || 0)), 'ms');
+  $('t4call').innerHTML = oh.call_ms == null ? 'not run' : U(fms(oh.call_ms), 'ms');
+  $('t4pull').innerHTML = oh.pull_ms == null ? 'not run' : U(fms(oh.pull_ms), 'ms');
+  $('t4wall').innerHTML = U((S.total_wall_ms / 1000).toFixed(1), 's');
+  $('t4callsub').textContent = dry ? 'not run (dry run)' : (wall ? 'load, ' + n + ' executes and output writes; per-frame timer unavailable'
+    : 'load, ' + n + ' executes and output writes; the executes alone: ' + fms(npuSum) + ' ms (runtime timer)');
+  $('t4pushsub').textContent = oh.binary_pushed ? 'inputs plus the model binary' : (dry ? 'not run (dry run)' : n + ' raw frames and the list, one call; model already on the phone');
   /* scene 5 */
-  $('w5h2').textContent = S.agree === n ? 'Phone and laptop name the same class on all ' + n + ' frames'
-    : 'Phone and laptop name the same class on ' + S.agree + ' of ' + n + ' frames';
+  $('w5h2').textContent = S.agree === n ? 'Phone and laptop agree on all ' + n + ' frames' : 'Phone and laptop agree on ' + S.agree + ' of ' + n + ' frames';
   $('w5track').innerHTML = trackSVG(d);
   $('w5lim').style.left = (100 * bud / d.gmax) + '%';
   $('w5gmax').textContent = d.gmax.toFixed(0) + ' ms';
-  $('w5mslab').textContent = wall ? 'wall-clock' : 'NPU';
+  $('w5mslab').textContent = wall ? 'wall-clock / frame' : 'NPU, this frame';
   show(0);
   /* scene 6 */
   const ga = grade(S.agree === n, S.agree >= 0.9 * n), gc = grade(S.cos_min >= 0.9999, S.cos_min >= 0.98);
   $('k6a').className = 'pill ' + ga; $('k6a').textContent = GWORD[ga];
   $('k6c').className = 'pill ' + gc; $('k6c').textContent = GWORD[gc];
-  $('v6a').dataset.to = S.agree; $('v6c').dataset.to = S.cos_min; $('v6r').dataset.to = S.npu_mean_ms;
-  $('v6a').textContent = S.agree + '/' + n; $('v6c').textContent = f6(S.cos_min);
+  $('v6a').innerHTML = S.agree + '/' + n; $('v6c').innerHTML = f6(S.cos_min);
   $('s6asub').textContent = 'frames where the phone\'s top-1 class equals the laptop\'s';
   $('s6csub').textContent = 'worst-frame cosine of the 192×14×14 feature maps; mean ' + f6(S.cos_mean);
   const kr = $('k6r'), rt = $('rt6'), warn = $('warn6');
@@ -351,34 +513,160 @@ function applyRun(d) {
     const gr = grade(S.within_budget === S.npu_n, S.within_budget >= 0.9 * S.npu_n);
     kr.className = 'pill ' + gr; kr.textContent = GWORD[gr];
     rt.style.display = 'block'; warn.style.display = 'none';
-    $('v6r').textContent = f2(S.npu_mean_ms) + ' ms';
+    $('v6r').innerHTML = U(f2(S.npu_mean_ms), 'ms');
     $('s6rsub').textContent = 'mean NPU time vs ' + bud.toFixed(1) + ' ms; ' + S.within_budget + '/' + S.npu_n + ' frames in budget, ' + S.eff_fps.toFixed(1) + ' fps, warm-up excluded';
     $('s6h2').textContent = 'Same answer on ' + S.agree + ' of ' + n + ' frames, and ' +
       (S.within_budget === S.npu_n ? 'every timed frame' : S.within_budget + ' of ' + S.npu_n + ' timed frames') + ' inside ' + bud.toFixed(1) + ' ms';
   }
   $('c6').innerHTML = barsSVG(d);
   /* scene 12 */
-  $('r12a').textContent = S.agree + '/' + n;
-  $('r12c').textContent = f6(S.cos_min);
-  $('r12r').textContent = wall ? 'not timed' : f2(S.npu_mean_ms) + ' ms';
+  $('r12a').innerHTML = S.agree + '/' + n;
+  $('r12c').innerHTML = f6(S.cos_min);
+  $('r12r').innerHTML = wall ? 'not timed' : U(f2(S.npu_mean_ms), 'ms');
   $('r12rsub').textContent = wall ? 'runtime timer unavailable this run' : 'mean NPU time per frame vs ' + bud.toFixed(1) + ' ms';
-  if (scenes[idx]) { setSteps(scenes[idx], step); enter(scenes[idx]); }
+  /* appendix A2 */
+  const L = d.latency;
+  const base = s => String(s || 'n/a').replace(/(?:~|\/)[^\s,;()]*\/([^\/\s,;()]+)/g, '$1');
+  $('m2t').innerHTML = '<b>NPU time:</b> ' + esc(L.label) + '. Source: ' + esc(base(L.source)) + '.' + (L.note ? ' ' + esc(base(L.note)) + '.' : '');
+  $('m2w').innerHTML = '<b>Warm-up:</b> frame 0 (' + f2(L.warmup_ms) + ' ms) is shown but left out of the mean, p95, frame rate and budget count.';
+  document.querySelectorAll('#sA2 .cr li').forEach(li => li.classList.toggle('cur', li.dataset.f === d.run.clip_name));
+  if (scenes[idx]) { fitAll(scenes[idx]); setSteps(scenes[idx], step); enter(scenes[idx]); }
   document.dispatchEvent(new CustomEvent('deck:run', {detail: d}));
 }
+
+/* ---------- scene P: pick a video, live run through deck_server.py ---------- */
+const STAGES = [['decode', 'Decode the frames', 'lap'], ['laptop', 'Laptop FP32 reference', 'lap'], ['push', 'Push to the phone', 'pho'],
+                ['npu', 'Phone NPU, one call', 'pho'], ['pull', 'Pull the outputs', 'pho'], ['results', 'Compare and build', 'res']];
+let RUN = null, ES = null, tickT = null;
+function setP(state) { const sc = $('sP'); ['running', 'done', 'error'].forEach(c => sc.classList.toggle(c, c === state)); }
+async function api(path, opt) {
+  const r = await fetch(path, opt); let j = null; try { j = await r.json(); } catch (e) { j = {error: 'bad reply (' + r.status + ')'}; }
+  if (!r.ok) { const er = new Error(j.error || ('HTTP ' + r.status)); er.status = r.status; throw er; }
+  return j;
+}
+async function initPick() {
+  if (!SERVED) {
+    $('pNote').innerHTML = 'Start deck_server.py for live runs: <b>bash 3_edge_demo/present.sh</b>. The rest of the deck works from this file.';
+    $('pTiles').style.display = 'none'; return;
+  }
+  try {
+    const j = await api('/api/clips');
+    $('pNote').textContent = j.dry ? 'Rehearsal server: every run is a dry run (no phone).' : '';
+    $('pTiles').innerHTML = j.clips.map(c => '<button class="tile" data-clip="' + esc(c.file) + '"><img src="/clips/' + encodeURIComponent(c.poster) +
+      '" alt=""><span class="tt">' + esc(c.subject) + '</span><span class="cr">' + esc(c.credit) + '</span></button>').join('') +
+      '<label class="tile up" id="pUp"><input type="file" accept="video/mp4" id="pFile"><span class="plus">+</span><span class="tt">Choose another video</span><span class="cr">an mp4 from this laptop</span></label>';
+    $('pTiles').querySelectorAll('button.tile').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation(); b.blur();
+      const c = j.clips.find(x => x.file === b.dataset.clip);
+      startRun({clip: c.file}, {subject: c.subject, poster: '/clips/' + encodeURIComponent(c.poster)});
+    }));
+    $('pFile').addEventListener('change', e => {
+      const f = e.target.files[0]; e.target.blur(); if (!f) return;
+      const fd = new FormData(); fd.append('file', f, f.name);
+      startRun(fd, {subject: f.name, poster: null}); e.target.value = '';
+    });
+  } catch (e) { $('pNote').textContent = 'deck_server.py did not answer: ' + e.message; }
+}
+function stageRows() {
+  $('pStages').innerHTML = STAGES.map(([k, name, ch], i) => '<div class="st ' + ch + '" id="st_' + k + '"><span class="n">' + String(i + 1).padStart(2, '0') +
+    '</span><span>' + name + '</span><b id="sm_' + k + '"></b></div>').join('');
+  $('pBar').innerHTML = STAGES.map(([k, , ch]) => '<i id="sb_' + k + '" class="' + ch + '" style="left:0;width:0"></i>').join('');
+}
+function drawStages() {
+  if (!RUN) return;
+  const now = RUN.ended != null ? RUN.ended : RUN.srvBase + (performance.now() - RUN.cliBase);
+  $('pEl').innerHTML = U((now / 1000).toFixed(1), 's');
+  const T = Math.max(20000, now * 1.08);
+  STAGES.forEach(([k]) => {
+    const s = RUN.st[k], row = $('st_' + k), bar = $('sb_' + k);
+    row.className = row.className.replace(/ (on|ok)/g, '');
+    if (!s) { $('sm_' + k).textContent = ''; bar.style.width = '0'; return; }
+    const end = s.end != null ? s.end : now;
+    row.className += s.end != null ? ' ok' : ' on';
+    $('sm_' + k).textContent = ((end - s.start) / 1000).toFixed(1) + ' s';
+    bar.style.left = (100 * s.start / T) + '%'; bar.style.width = (100 * (end - s.start) / T) + '%';
+  });
+}
+async function startRun(body, meta) {
+  if (RUN && RUN.ended == null) return;
+  const isForm = body instanceof FormData;
+  try {
+    const j = await api('/api/run', {method: 'POST', body: isForm ? body : JSON.stringify(body),
+                                     headers: isForm ? {} : {'Content-Type': 'application/json'}});
+    RUN = {job: j.job, st: {}, srvBase: 0, cliBase: performance.now(), ended: null, meta: meta};
+  } catch (e) {
+    return showErr(e.status === 409 ? 'A run is already going. Wait for it to finish.' : 'The server refused the run: ' + e.message, []);
+  }
+  $('pPoster').style.visibility = meta.poster ? 'visible' : 'hidden'; if (meta.poster) $('pPoster').src = meta.poster;
+  $('pWho').textContent = meta.subject; $('pMsg').textContent = 'Starting';
+  stageRows(); setP('running'); drawStages();
+  clearInterval(tickT); tickT = setInterval(drawStages, 100);
+  if (ES) ES.close();
+  ES = new EventSource('/api/stream');
+  ES.onmessage = ev => onEvent(JSON.parse(ev.data));
+}
+const MSG = {decode: 'Reading the clip and preparing 224 × 224 inputs', laptop: 'Full-precision reference on the laptop CPU',
+             push: 'Sending the frames to the phone over USB', npu: 'The NPU runs every frame in one call',
+             pull: 'Bringing the features back', results: 'Comparing every frame and building the scenes'};
+async function onEvent(ev) {
+  if (!RUN || ev.job !== RUN.job) return;
+  RUN.srvBase = ev.ms; RUN.cliBase = performance.now();
+  if (ev.type === 'stage') {
+    const s = RUN.st[ev.stage] || (RUN.st[ev.stage] = {start: ev.ms});
+    if (ev.state === 'done') s.end = ev.ms; else $('pMsg').textContent = MSG[ev.stage] || '';
+    drawStages();
+  } else if (ev.type === 'done') {
+    ES.close(); RUN.ended = ev.ms; clearInterval(tickT); drawStages();
+    $('pMsg').textContent = 'Done in ' + (ev.ms / 1000).toFixed(1) + ' s. Loading the results.';
+    setP('done');
+    try {
+      const d = await api('/api/run/' + encodeURIComponent(ev.run) + '/data');
+      applyRun(d);
+      setTimeout(() => { if (scenes[idx].id === 'sP') goId('s4'); }, RM ? 300 : 1500);
+    } catch (e) { showErr('The run finished but its results could not be loaded: ' + e.message, []); }
+  } else if (ev.type === 'error') {
+    ES.close(); RUN.ended = ev.ms; clearInterval(tickT);
+    showErr(ev.message || 'The run stopped.', ev.tail || []);
+  }
+}
+function showErr(msg, tail) {
+  $('pWhy').textContent = msg;
+  $('pTail').textContent = tail.length ? tail.join('\n') : '(no log lines)';
+  setP('error'); loadRunList($('pRuns'));
+}
+async function loadRunList(box) {
+  if (!SERVED) { box.innerHTML = '<h3>Saved runs</h3><p class="sm">Start deck_server.py to load saved runs.</p>'; return; }
+  try {
+    const j = await api('/api/runs');
+    box.innerHTML = '<h3>Load a saved run</h3>' + (j.runs.length ? j.runs.slice(0, 7).map(r =>
+      '<button data-run="' + esc(r.id) + '"><b>' + esc(r.clip_name) + '</b><b>' + r.agree + '/' + r.n + '</b><span>' + runWhen(r) + ', ' +
+      (r.method === 'wall' ? 'wall-clock, not timed' : f2(r.npu_mean_ms) + ' ms, runtime timer') + '</span><span>cos ' + f6(r.cos_min) + '</span></button>').join('')
+      : '<p class="sm">No saved live runs.</p>');
+    box.querySelectorAll('button').forEach(b => b.addEventListener('click', async e => {
+      e.stopPropagation(); b.blur();
+      try { applyRun(await api('/api/run/' + encodeURIComponent(b.dataset.run) + '/data')); $('runsov').classList.remove('on'); setP(''); goId('s4'); }
+      catch (er) { b.querySelector('span').textContent = 'could not load: ' + er.message; }
+    }));
+  } catch (e) { box.innerHTML = '<h3>Saved runs</h3><p class="sm">' + esc(e.message) + '</p>'; }
+}
+function toggleRuns() { const o = $('runsov'); o.classList.toggle('on'); if (o.classList.contains('on')) loadRunList(o); }
+$('pAgain').addEventListener('click', e => { e.stopPropagation(); e.target.blur(); RUN = null; setP(''); });
 
 /* ---------- scene hooks ---------- */
 const HOOK = {
   s1: {enter() { const s = $('s1'); s.classList.remove('go'); void s.offsetWidth; s.classList.add('go'); }},
+  s4: {enter: typeRows},
   s5: {enter() { stopPlay(); show(0); if (!RM) togglePlay(); }, leave: stopPlay},
   s6: {
     enter() {
       const S = D.summary, n = S.n;
       countUp($('v6a'), S.agree, v => Math.round(v) + '/' + n);
       countUp($('v6c'), S.cos_min, v => v.toFixed(6));
-      if (D.latency.method !== 'wall') countUp($('v6r'), S.npu_mean_ms, v => v.toFixed(2) + ' ms');
+      if (D.latency.method !== 'wall') countUp($('v6r'), S.npu_mean_ms, v => U(v.toFixed(2), 'ms'));
     },
     step(k) {
       const c = $('c6'); if (!c) return;
+      if (c.clientWidth && c.clientHeight) c.innerHTML = barsSVG(D, Math.max(260, Math.round(1680 * c.clientHeight / c.clientWidth)));
       if (k >= 1) { c.classList.add('pre'); void c.offsetWidth; requestAnimationFrame(() => c.classList.remove('pre')); }
       else c.classList.add('pre');
     }
@@ -390,15 +678,38 @@ $('w5track').addEventListener('click', e => {
 });
 
 applyRun(JSON.parse($('ddata').textContent));
+initPick();
 const h = location.hash.slice(1), j0 = scenes.findIndex(s => s.id === h);
 go(j0 >= 0 ? j0 : 0, 0);
 """
 
 
+def _hy(text):
+    """Hyphenated words in display text: keep them on one line, and narrow Bahnschrift's long hyphen glyph
+    (the character stays U+002D)."""
+    return re.sub(r"(\w+)-(\w+)", r"<span class='nw'>\1<span class='hy'>-</span>\2</span>", text)
+
+
+def load_clips(path=CLIPS_JSON):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def clip_credit(c):
+    """Short tile credit and the full A2 credit line for one clips.json entry."""
+    srcs = c.get("sources") or [c.get("source", {})]
+    short = "; ".join(f"{s.get('author', '?')}, {s.get('licence', '?')}" for s in srcs)
+    full = "; ".join(f"'{s.get('page', '').rsplit('File:', 1)[-1].replace('_', ' ')}' by {s.get('author', '?')}, "
+                     f"{s.get('licence', '?')}, Wikimedia Commons" for s in srcs)
+    return short, full + "."
+
+
 def deck_data(R, thumbs, rebuilt_from=None):
-    """The compact run JSON the deck draws from (and the shape a server passes to applyRun)."""
+    """The compact run JSON the deck draws from (and the shape deck_server.py passes to applyRun)."""
     run, S, lat, F = R["run"], R["summary"], R["latency"], R["frames"]
-    keep = ("timestamp", "mode", "device_line", "route", "asset", "qairt", "clip_name", "fps", "host_os", "host_cpu", "frame_pick")
+    keep = ("timestamp", "tz", "mode", "device_line", "route", "asset", "qairt", "clip_name", "fps", "host_os", "host_cpu", "frame_pick")
     skeys = ("n", "agree", "cos_min", "cos_mean", "npu_n", "npu_mean_ms", "npu_median_ms", "npu_p95_ms", "eff_fps", "budget_ms",
              "within_budget", "host_changes", "phone_changes", "host_mean_ms", "model_bytes", "overhead", "total_wall_ms")
     r3 = lambda xs: [round(float(v), 3) for v in xs]  # noqa: E731  evidence maps are display-only
@@ -422,10 +733,23 @@ def _shell(sid, title, notes, body):
 
 
 def _placeholder(h2, what):
-    return f"<h2>{h2}</h2><p class='coming'>Coming in the next build: {what}</p>"
+    return f"<h2>{_hy(h2)}</h2><p class='coming'>Coming in the next build: {what}</p>"
 
 
-def _scenes():
+def _credits_html(clips):
+    items = []
+    for c in (clips or {}).get("clips", []):
+        _, full = clip_credit(c)
+        items.append(f"<li data-f='{_e(c['file'])}'><b>{_e(c['file'])}</b>: {_e(full)}</li>")
+    items.append("<li data-f='parrot_pan_30fps.mp4'><b>parrot_pan_30fps.mp4</b>: a synthetic 60-frame pan over the Kodak test image "
+                 "kodim23 (make_test_clip.py).</li>")
+    if clips:
+        items.append("<li>All Commons clips were trimmed, scaled to a 360 px short side, resampled to 30 fps and re-encoded without "
+                     "audio; the label-change clip joins two of them.</li>")
+    return "".join(items)
+
+
+def _scenes(clips):
     rp = REPORT
     budget_svg = ("<svg class='budget' viewBox='0 0 1240 60' width='1240' height='60' aria-hidden='true'>"
                   "<line class='draw' x1='0' y1='40' x2='1240' y2='40' stroke='#C9A227' stroke-width='4' stroke-dasharray='1240'/>"
@@ -438,36 +762,49 @@ def _scenes():
                  "</svg>")
     body = {
         "s1": f"""{phone_svg}
-<h1>Vision-RWKV<br>on a phone NPU</h1>
-<p class='sub'>A vision model compiled for the Hexagon NPU of a OnePlus 15R, checked frame by frame against the full-precision model on a laptop.</p>
+<h1>{_hy('Vision-RWKV')}<br>on a phone NPU</h1>
+<p class='sub'>{_hy('A vision model compiled for the Hexagon NPU of a OnePlus 15R, checked frame by frame against the full-precision model on a laptop.')}</p>
 {budget_svg}
-<div class='chan'><div><i style='background:var(--lap)'></i>Blue is the laptop: the full-precision FP32 reference</div>
-<div><i style='background:var(--pho)'></i>Orange is the phone NPU: the model under test</div></div>
+<div class='chan'><div><i style='background:var(--lap)'></i><span>{_hy('Blue is the laptop: the full-precision FP32 reference')}</span></div>
+<div><i style='background:var(--pho)'></i><span>Orange is the phone NPU: the model under test</span></div></div>
 <div class='cred'><b>Lakshit Tanwar and Aditya Pradhan</b><br>Instructor: Prof. Ritesh Vyas<br>MLEE (EEE G513), BITS Pilani</div>
 <div class='dev'><span class='badge' data-v='badge'></span><br>OnePlus 15R, <span data-v='device'></span>, Hexagon v81 NPU</div>""",
         "s2": _placeholder("A linear-cost vision model, and three targets for the phone",
                            "O(N) vs O(N²) as N grows; why NPUs want integers; the three targets (cosine ≥ 0.98, about 75% smaller, ≤ 25 ms)."),
         "s3": _placeholder("From pixels to a label in six steps", "the six-stage pipeline animated on frame 0 of this run."),
-        "sP": _placeholder("Pick a video to run on the phone now", "clip tiles; a live run takes about 16 to 20 s from this laptop."),
-        "s4": _placeholder("One run, call by call over USB", "the adb sequence of this run with the time of each call."),
+        "sP": """<h2>Pick a video to run on the phone now</h2>
+<p class='lead'>Each clip runs twice: on the laptop in full precision, and on the phone NPU in one call. A live run takes about 20&nbsp;s.</p>
+<div id='pPick'><div id='pTiles' class='tiles'></div><p id='pNote' class='note'></p></div>
+<div id='pRun'><div><img id='pPoster' class='poster' alt=''><div id='pWho' class='who'></div></div>
+<div><div id='pEl' class='el'></div><div id='pMsg' class='msg'></div><div id='pStages'></div></div></div>
+<div id='pBar'></div>
+<div id='pErr'><div><div id='pWhy' class='why'></div><pre id='pTail'></pre><button id='pAgain' class='again'>Back to the clips</button></div>
+<div id='pRuns' class='runs'></div></div>""",
+        "s4": """<h2 id='s4h2'></h2>
+<div class='wrap4'><div class='term' id='r4'></div>
+<div><div class='tot'><div class='k'>Push inputs</div><div id='t4push' class='mid fit'></div><div id='t4pushsub' class='k2'></div></div>
+<div class='tot'><div class='k'>NPU call (qnn-net-run)</div><div id='t4call' class='mid fit' style='color:var(--phot)'></div><div id='t4callsub' class='k2'></div></div>
+<div class='tot'><div class='k'>Pull outputs</div><div id='t4pull' class='mid fit'></div></div>
+<div class='tot'><div class='k'>Whole run, wall clock</div><div id='t4wall' class='mid fit'></div><div class='k2'>decode, laptop pass, phone pass and page</div></div></div></div>""",
         "s5": """<h2 id='w5h2'></h2>
 <div class='cols'>
-<div class='chan lapcol'><h3>Laptop, FP32 reference</h3><div id='w5lh' class='lab'></div><div id='w5t3h' class='t3'></div>
+<div class='chan lapcol'><h3>Laptop, FP32 reference</h3><div id='w5lh' class='lab fit'></div><div id='w5t3h' class='t3'></div>
 <div id='w5mh' class='hm'>""" + "<i></i>" * 196 + """</div><div class='hmcap'>where its label comes from, per patch</div></div>
 <div class='mid5'><div class='screen'><img id='w5img' alt='current frame'><div id='w5wtag' class='wtag'>warm-up, excluded from stats</div></div>
-<div class='row'><span id='w5match' class='pill ok'></span><span id='w5fr' class='sm'></span></div>
-<div class='row'><span><span class='sm'>cosine </span><b id='w5cos'></b></span><span><span id='w5mslab' class='sm'></span> <b id='w5ms'></b></span></div>
+<div class='row'><span id='w5match' class='pill ok'></span><span id='w5fr' class='nw'></span></div>
+<div class='stats'><div><div class='k'>cosine, this frame</div><div id='w5cos' class='v fit'></div></div>
+<div><div id='w5mslab' class='k'></div><div id='w5ms' class='v fit'></div></div></div>
 <div class='gauge'><div id='w5fill' class='fill'></div><div id='w5lim' class='lim'></div></div>
 <div class='gcap'><span>0 ms</span><span style='color:var(--gold)'><span data-v='budget'></span> ms budget</span><span id='w5gmax'></span></div></div>
-<div class='chan phocol'><h3>Phone NPU</h3><div id='w5lp' class='lab'></div><div id='w5t3p' class='t3'></div>
+<div class='chan phocol'><h3>Phone NPU</h3><div id='w5lp' class='lab fit'></div><div id='w5t3p' class='t3'></div>
 <div id='w5mp' class='hm'>""" + "<i></i>" * 196 + """</div></div>
 </div>
 <div id='w5track' class='track'></div>""",
         "s6": """<h2 id='s6h2'></h2>
 <div class='kpis'>
-<div class='kpi'><div class='q'>Same answer?</div><span id='k6a' class='pill'></span><div id='v6a' class='big'></div><div id='s6asub' class='sub'></div></div>
-<div class='kpi'><div class='q'>Same features?</div><span id='k6c' class='pill'></span><div id='v6c' class='big'></div><div id='s6csub' class='sub'></div></div>
-<div class='kpi'><div class='q'>Real-time?</div><span id='k6r' class='pill'></span><div id='rt6'><div id='v6r' class='big'></div></div>
+<div class='kpi'><div class='q'>Same answer?</div><span id='k6a' class='pill'></span><div id='v6a' class='big fit'></div><div id='s6asub' class='sub'></div></div>
+<div class='kpi'><div class='q'>Same features?</div><span id='k6c' class='pill'></span><div id='v6c' class='big fit'></div><div id='s6csub' class='sub'></div></div>
+<div class='kpi'><div class='q'>Real-time?</div><span id='k6r' class='pill'></span><div id='rt6'><div id='v6r' class='big fit'></div></div>
 <div id='warn6' class='warn' style='display:none'></div><div id='s6rsub' class='sub'></div></div>
 </div>
 <div id='c6' class='chart pre' data-step='1'></div>""",
@@ -484,27 +821,37 @@ def _scenes():
                             "Q-shift fusion, a fused WKV op, newer QAIRT 16-bit, the trajectory head."),
         "s12": f"""<h2>Thank you. Questions?</h2>
 <div class='rec'>
-<div><div id='r12a' class='mid'></div><div class='sub'>frames with the same answer, this run</div></div>
-<div><div id='r12c' class='mid'></div><div class='sub'>worst-frame feature cosine, this run</div></div>
-<div><div id='r12r' class='mid'></div><div id='r12rsub' class='sub'></div></div>
+<div><div id='r12a' class='mid fit'></div><div class='sub'>frames with the same answer, this run</div></div>
+<div><div id='r12c' class='mid fit'></div><div class='sub'>{_hy('worst-frame feature cosine, this run')}</div></div>
+<div><div id='r12r' class='mid fit'></div><div id='r12rsub' class='sub'></div></div>
 </div>
 <p class='rep'>From the report: {rp['lat_unrolled']} to {rp['lat_cumsum_snpe']} to {rp['lat_qnn']} ms per frame; naive INT8 cosine {rp['int8_cos_cumsum']},
 mixed INT16/INT8 {rp['mixed_cos']} at {rp['mixed_mb']} MB vs {rp['fp32_mb']} MB.</p>
 <div class='repo'>Code: github.com/MagnumSolis/rwkv-edge</div>""",
         "sA1": _placeholder("All measurements from this run", "every number of this run, with adb overhead kept apart from NPU time."),
-        "sA2": _placeholder("How every number was made", "timing method, warm-up rule, cosine, preprocessing, sources."),
+        "sA2": f"""<h2>How every number was made</h2>
+<div class='two'><ul class='m'>
+<li id='m2t'></li><li id='m2w'></li>
+<li><b>Cosine:</b> the phone's 192×14×14 feature map against the laptop FP32 feature map of the same frame. Top-1: average pool,
+then the checkpoint's classifier head, on both.</li>
+<li><b>Preprocessing:</b> short edge 256 (bicubic), centre crop 224, ImageNet mean and std: the benchmark function.</li>
+<li><b>Phone call:</b> one qnn-net-run over all frames; adb times are the laptop's clock around single adb calls. Times shown in IST.</li>
+<li><b>Report reference:</b> docs/18 run B, {rp['qnn_ref_ms']} ms mean NetRun, cosine 0.999995 (OnePlus 15R, 14 Nov).</li>
+</ul>
+<div class='cr'><h3>Video credits</h3><ul>{_credits_html(clips)}</ul></div></div>""",
         "sA3": _placeholder("Every frame of this run", "the filmstrip, with labels, cosine and time per frame."),
     }
     return "".join(_shell(sid, title, notes, body[sid]) for sid, title, notes in SCENES)
 
 
-def render_deck(R, thumbs, rebuilt_from=None):
+def render_deck(R, thumbs, rebuilt_from=None, clips=None):
     data = deck_data(R, thumbs, rebuilt_from)
     js_data = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     dry = R["run"]["mode"] == "dry"
+    clips = clips if clips is not None else load_clips()
     page = (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Vision-RWKV on a phone NPU</title><style>{CSS}</style></head>"
-            f"<body class='{'dry' if dry else ''}'><div id='stage'>{_scenes()}</div>"
+            f"<body class='{'dry' if dry else ''}'><div id='stage'>{_scenes(clips)}<div id='runsov' class='runs'></div></div>"
             f"<div id='presenter'></div><div id='blank'></div>"
             f"<script type='application/json' id='ddata'>{js_data}</script><script>{JS}</script></body></html>\n")
     size = len(page.encode())
