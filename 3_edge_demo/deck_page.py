@@ -29,6 +29,7 @@ import json
 import re
 from pathlib import Path
 
+import deck_story as ST
 from video_page import MAX_PAGE_BYTES, REPORT, _e, _uri
 
 CLIPS_JSON = Path("/mnt/c/rwkv-demo-clips/clips.json")
@@ -288,14 +289,16 @@ function go(i, k) {
   presenter();
 }
 const goId = id => go(scenes.findIndex(s => s.id === id), 0);
-function enter(sc) { if (HOOK[sc.id] && HOOK[sc.id].enter) HOOK[sc.id].enter(); }
+function enter(sc) { sc.classList.remove('go'); void sc.offsetWidth; sc.classList.add('go'); if (HOOK[sc.id] && HOOK[sc.id].enter) HOOK[sc.id].enter(); }
 function next() { const sc = scenes[idx]; if (step < maxStep(sc)) { step++; setSteps(sc, step); presenter(); } else if (idx < scenes.length - 1) go(idx + 1, 0); }
 function prev() { const sc = scenes[idx]; if (step > 0) { step--; setSteps(sc, step); presenter(); } else if (idx > 0) go(idx - 1, maxStep(scenes[idx - 1])); }
+function planned(i) { const s = scenes.slice(0, i + 1).reduce((a, x) => a + (+x.dataset.secs || 0), 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function presenter() {
   const p = $('presenter'); if (!p.classList.contains('on')) return;
   const sc = scenes[idx], nx = scenes[idx + 1], e = Math.floor((Date.now() - t0) / 1000);
   p.innerHTML = '<div class="t">' + (idx + 1) + ' / ' + scenes.length + '  ' + esc(sc.dataset.title) + '</div>' +
-    '<div>' + esc(sc.dataset.notes) + '</div>' +
+    '<div>' + esc(sc.dataset.notes).replace(/\n/g, '<br>') + '</div>' +
+    '<div class="k">target ' + sc.dataset.secs + ' s; planned by the end of this scene ' + planned(idx) + '</div>' +
     '<div class="k">elapsed ' + Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0') +
     (maxStep(sc) ? ', step ' + step + ' of ' + maxStep(sc) : '') + '<br>next: ' + (nx ? esc(nx.dataset.title) : 'end') +
     '<br>keys: right/space next, left back, 1-9 jump, b blank, r replay, f full screen, L saved runs' + (sc.id === 's5' ? ', k play, , . step' : '') +
@@ -530,6 +533,7 @@ function applyRun(d) {
   $('m2t').innerHTML = '<b>NPU time:</b> ' + esc(L.label) + '. Source: ' + esc(base(L.source)) + (L.note ? ' (' + esc(base(L.note)) + ')' : '') + '.';
   $('m2w').innerHTML = '<b>Warm-up:</b> frame 0 (' + f2(L.warmup_ms) + ' ms) is shown but left out of the mean, p95, frame rate and budget count.';
   document.querySelectorAll('#sA2 .cr li').forEach(li => li.classList.toggle('cur', li.dataset.f === d.run.clip_name));
+  applyStory(d);
   if (scenes[idx]) { fitAll(scenes[idx]); setSteps(scenes[idx], step); enter(scenes[idx]); }
   document.dispatchEvent(new CustomEvent('deck:run', {detail: d}));
 }
@@ -654,9 +658,8 @@ $('pAgain').addEventListener('click', e => { e.stopPropagation(); e.target.blur(
 
 /* ---------- scene hooks ---------- */
 const HOOK = {
-  s1: {enter() { const s = $('s1'); s.classList.remove('go'); void s.offsetWidth; s.classList.add('go'); }},
   s4: {enter: typeRows},
-  s5: {enter() { stopPlay(); show(0); if (!RM) togglePlay(); }, leave: stopPlay},
+  s5: {enter() { stopPlay(); if (pendingFrame != null) { show(pendingFrame); pendingFrame = null; return; } show(0); if (!RM) togglePlay(); }, leave: stopPlay},
   s6: {
     enter() {
       const S = D.summary, n = S.n;
@@ -677,6 +680,7 @@ $('w5track').addEventListener('click', e => {
   const k = Math.floor((e.clientX - r.left - D.tx0 * s) / (D.tfw * s)); if (k >= 0 && k < D.frames.length) { stopPlay(); show(k); }
 });
 
+/*STORY*/
 applyRun(JSON.parse($('ddata').textContent));
 initPick();
 const h = location.hash.slice(1), j0 = scenes.findIndex(s => s.id === h);
@@ -720,6 +724,7 @@ def deck_data(R, thumbs, rebuilt_from=None):
         "latency": {k: lat.get(k) for k in ("method", "label", "source", "note", "warmup_ms")},
         "adb": [{"what": c.get("what"), "ms": c.get("ms")} for c in R.get("adb_commands", [])],
         "rebuilt_from": str(rebuilt_from) if rebuilt_from else R.get("rebuilt_from"),
+        "map0": r3(F[0].get("host_map") or F[0].get("host_cam") or [0] * 196),
         "frames": [{"i": f["i"], "p": f["phone_label"], "h": f["host_label"], "m": f["match"], "c": f["cosine"],
                     "ms": f["npu_ms"], "w": f["warmup"], "t3p": f.get("phone_top3", []), "t3h": f.get("host_top3", []),
                     "mp": r3(f.get("phone_cam", [0] * 196)), "mh": r3(f.get("host_cam", [0] * 196)), "img": _uri(jb)}
@@ -728,13 +733,11 @@ def deck_data(R, thumbs, rebuilt_from=None):
 
 
 def _shell(sid, title, notes, body):
-    return (f"<section class='scene' id='{sid}' data-title='{_e(title)}' data-notes='{_e(notes)}'>"
+    notes = ST.NOTES.get(sid, notes)
+    return (f"<section class='scene' id='{sid}' data-title='{_e(title)}' data-secs='{ST.SECS.get(sid, 0)}' data-notes='{_e(notes)}'>"
             f"<div class='drybar'>DRY RUN: simulated phone. No device was used; phone output = laptop output + tiny noise, "
             f"NPU times from the saved 14 Nov profile.</div>{body}</section>")
 
-
-def _placeholder(h2, what):
-    return f"<h2>{_hy(h2)}</h2><p class='coming'>Coming in the next build: {what}</p>"
 
 
 def _credits_html(clips):
@@ -770,9 +773,6 @@ def _scenes(clips):
 <div><i style='background:var(--pho)'></i><span>Orange is the phone NPU: the model under test</span></div></div>
 <div class='cred'><b>Lakshit Tanwar and Aditya Pradhan</b><br>Instructor: Prof. Ritesh Vyas<br>MLEE (EEE G513), BITS Pilani</div>
 <div class='dev'><span class='badge' data-v='badge'></span><br>OnePlus 15R, <span data-v='device'></span>, Hexagon v81 NPU</div>""",
-        "s2": _placeholder("A linear-cost vision model, and three targets for the phone",
-                           "O(N) vs O(N²) as N grows; why NPUs want integers; the three targets (cosine ≥ 0.98, about 75% smaller, ≤ 25 ms)."),
-        "s3": _placeholder("From pixels to a label in six steps", "the six-stage pipeline animated on frame 0 of this run."),
         "sP": """<h2>Pick a video to run on the phone now</h2>
 <p class='lead'>Each clip runs twice: on the laptop in full precision, and on the phone NPU in one call. A live run takes about 20&nbsp;s.</p>
 <div id='pPick'><div id='pTiles' class='tiles'></div><p id='pNote' class='note'></p></div>
@@ -809,17 +809,6 @@ def _scenes(clips):
 <div id='warn6' class='warn' style='display:none'></div><div id='s6rsub' class='sub'></div></div>
 </div>
 <div id='c6' class='chart pre' data-step='1'></div>""",
-        "s7": _placeholder("Precision decided accuracy: INT8 collapses the scan, INT16 activations fix it",
-                           f"the WKV recurrence and the error band; report numbers: naive INT8 cosine {rp['int8_cos_cumsum']}, "
-                           f"mixed INT16/INT8 {rp['mixed_cos']}."),
-        "s8": _placeholder(f"Fewer ops, one dispatch: {rp['lat_unrolled']} to {rp['lat_cumsum_snpe']} to {rp['lat_qnn']} ms",
-                           "the op-count bar and the dispatch train, against the 25 ms target and the 33.3 ms budget (report numbers)."),
-        "s9": _placeholder("Two profiles: one for speed, one for memory",
-                           f"the gates table and the Pareto plot; speed: QNN {rp['lat_qnn']} ms; memory: {rp['mixed_mb']} MB."),
-        "s10": _placeholder("What these numbers do not say",
-                            f"laptop faster on this small model; Real-ESRGAN x4 {rp['esrgan_npu']} on the NPU vs {rp['esrgan_cpu']} on the laptop; no power measured."),
-        "s11": _placeholder("Semester 2: under 25 ms, then a physics head on these features",
-                            "Q-shift fusion, a fused WKV op, newer QAIRT 16-bit, the trajectory head."),
         "s12": f"""<h2>Thank you. Questions?</h2>
 <div class='rec'>
 <div><div id='r12a' class='mid fit'></div><div class='sub'>frames with the same answer, this run</div></div>
@@ -829,7 +818,6 @@ def _scenes(clips):
 <p class='rep'>From the report: {rp['lat_unrolled']} to {rp['lat_cumsum_snpe']} to {rp['lat_qnn']} ms per frame; naive INT8 cosine {rp['int8_cos_cumsum']},
 mixed INT16/INT8 {rp['mixed_cos']} at {rp['mixed_mb']} MB vs {rp['fp32_mb']} MB.</p>
 <div class='repo'>Code: github.com/MagnumSolis/rwkv-edge</div>""",
-        "sA1": _placeholder("All measurements from this run", "every number of this run, with adb overhead kept apart from NPU time."),
         "sA2": f"""<h2>How every number was made</h2>
 <div class='two'><ul class='m'>
 <li id='m2t'></li><li id='m2w'></li>
@@ -840,8 +828,8 @@ then the checkpoint's classifier head, on both.</li>
 <li><b>Report reference:</b> docs/18 run B, {rp['qnn_ref_ms']} ms mean NetRun, cosine 0.999995 (OnePlus 15R, 14 Nov).</li>
 </ul>
 <div class='cr'><h3>Video credits</h3><ul>{_credits_html(clips)}</ul></div></div>""",
-        "sA3": _placeholder("Every frame of this run", "the filmstrip, with labels, cosine and time per frame."),
     }
+    body.update(ST.bodies(_hy))
     return "".join(_shell(sid, title, notes, body[sid]) for sid, title, notes in SCENES)
 
 
@@ -851,10 +839,11 @@ def render_deck(R, thumbs, rebuilt_from=None, clips=None):
     dry = R["run"]["mode"] == "dry"
     clips = clips if clips is not None else load_clips()
     page = (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>Vision-RWKV on a phone NPU</title><style>{CSS}</style></head>"
+            f"<title>Vision-RWKV on a phone NPU</title><style>{CSS}{ST.CSS}</style></head>"
             f"<body class='{'dry' if dry else ''}'><div id='stage'>{_scenes(clips)}<div id='runsov' class='runs'></div></div>"
             f"<div id='presenter'></div><div id='blank'></div>"
-            f"<script type='application/json' id='ddata'>{js_data}</script><script>{JS}</script></body></html>\n")
+            f"<script type='application/json' id='ddata'>{js_data}</script>"
+            f"<script>const RP = {json.dumps(ST.RP)};\n{JS.replace('/*STORY*/', ST.JS)}</script></body></html>\n")
     size = len(page.encode())
     if size >= MAX_PAGE_BYTES:
         raise ValueError(f"deck is {size:,} B, limit {MAX_PAGE_BYTES:,} B")
