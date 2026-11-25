@@ -25,12 +25,14 @@ NOTES = {
     "s1": "We put Vision-RWKV on the Hexagon NPU of a OnePlus 15R and checked it frame by frame against the laptop.\n"
           "Colours: blue is the laptop reference, orange is the phone. The gold line is 33.3 ms, one frame at 30 fps.\n"
           "Q: Is this run live? A: The badge says LIVE only for a run made today; otherwise SAVED RUN and its date.",
-    "s2": "Bi-WKV is on, p5 is the query: each patch weighs the others by distance, through two running sums, one each way.\n"
-          "Click Attention: every pair gets its own score, so the work grows with N squared. The attention weights here are made up: an illustration.\n"
-          "Drag the image side to 1024 px: 4,096 patches, about 16.8 million attention pairs against 8,192 scan steps.\n"
+    "s2": "The timelapse plays by itself: the image grows from 224 to 1024 pixels a side, so the patches go from 196 to 4,096.\n"
+          "Attention compares every pair of patches, quadratic: about 16.8 million pairs at 1024 px. Vision-RWKV sweeps them once each way, "
+          "linear: 8,192 steps. Watch the attention curve pull away. The curves are the cost formulas: an illustration, not measurements.\n"
+          "Press r to replay, or drag the slider to scrub.\n"
           "Right side: linear cost; a phone NPU wants integers; but naive post-training quantization breaks RWKV (RWKVQuant).\n"
           "Q: Why not a Transformer? A: Attention's cost grows with the square of the patch count; at higher resolutions that dominates.\n"
-          "Q: Is the weight exactly e^(-w(distance-1))? A: The real Bi-WKV also scales each patch by e^k; the slider shows the distance decay alone.",
+          "Q: How does a scan mix patches without pairs? A: Two running sums, one left to right and one right to left; each patch reads "
+          "them with a decay by distance, so far patches count less.",
     "s3": "Walk the six steps on frame 0 of this run. The braces say where each runs: decode and crop on the laptop, steps 2 to 5 on the "
           "phone NPU, the classifier head on the laptop for both outputs.\n"
           "The 192 bars and the scan sweep are illustrations; the binary does not expose its internal state.\n"
@@ -117,23 +119,25 @@ input[type=range].rng::-moz-range-thumb{width:24px;height:24px;border-radius:50%
 input[type=range].rng:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(201,162,39,.5)}
 /* scene 2 */
 #s2 h2{margin-bottom:30px}
-#s2 .row2{display:grid;grid-template-columns:1060px 1fr;gap:70px}
-#s2 .wkbar{display:flex;align-items:center;gap:14px;margin-bottom:6px}
-#s2 .wkbar .hint{font-size:24px;color:var(--steel);margin-left:12px}
-#s2 #wksv{display:block;width:1060px;height:330px}
-#s2 .wkcap{font-size:26px;line-height:1.3;color:#fff;min-height:36px;margin:4px 0 18px}
-#s2 .wkcap sup{font-size:.62em}
-#s2 .sl{display:grid;grid-template-columns:170px 1fr 120px;align-items:center;gap:20px;font-size:26px;color:var(--steel);margin-bottom:16px;transition:opacity .2s}
+#s2 .row2{display:grid;grid-template-columns:1260px 1fr;gap:60px}
+#s2 .txv{display:grid;grid-template-columns:440px 780px;gap:40px;align-items:start}
+#s2 .txstage{width:440px;height:440px;display:flex;align-items:flex-end;justify-content:flex-start}
+#s2 .txbox{position:relative;flex:none;overflow:hidden;border-radius:4px;background:var(--deep);outline:3px solid var(--rule)}
+#s2 .txbox img{width:100%;height:100%;display:block;object-fit:cover}
+#s2 .txgrid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.6) 1px,transparent 1px),
+linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px)}
+#s2 .txside{font-size:26px;color:#fff;margin-top:14px;white-space:nowrap}
+#s2 #txsv{display:block}
+#s2 .sl{display:grid;grid-template-columns:170px 1fr 120px;align-items:center;gap:20px;font-size:26px;color:var(--steel);margin-bottom:14px}
 #s2 .sl b{color:#fff;font-weight:600;text-align:right}
-#s2 .sl.off{opacity:.35}
 #s2 .cnt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:10px 0 14px}
 #s2 .cnt div{border-top:4px solid var(--rule);padding-top:8px}
 #s2 .cnt span{display:block;font-size:24px;color:var(--steel)}
 #s2 .cnt b{display:block;font-size:52px;line-height:1.1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
 #s2 .cnt .att{border-top-color:var(--steel)}#s2 .cnt .wk{border-top-color:var(--gold)}
 #s2 .why{margin:0;padding:0;list-style:none}
-#s2 .why li{font-size:28px;line-height:1.3;margin-bottom:34px;padding-left:22px;border-left:6px solid var(--rule)}
-#s2 .why li b{display:block;font-weight:600;color:#fff;font-size:32px;margin-bottom:4px}
+#s2 .why li{font-size:25px;line-height:1.3;margin-bottom:30px;padding-left:20px;border-left:6px solid var(--rule)}
+#s2 .why li b{display:block;font-weight:600;color:#fff;font-size:29px;margin-bottom:4px}
 #s2 .why li>span{color:var(--steel)}
 /* scene 3 */
 #s3 .six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:22px}
@@ -300,38 +304,51 @@ function applyStory(d) {
   $('a3strip').querySelectorAll('.fr').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); goFrame(+el.dataset.i); }));
 }
 
-/* ---------- scene 2: attention vs Bi-WKV, an illustration (attention weights are made up) ---------- */
-const WK = {mode: 'wkv', q: 5};
-function wkDraw() {
-  const w = +$('wkw').value / 100, n = 12, x0 = 40, bw = 66, dx = (1060 - 2 * x0 - bw) / (n - 1), y = 262;
-  $('wkwv').textContent = w.toFixed(2);
-  let s = '';
-  for (let g = 0; g < n; g++) {
-    if (g === WK.q) continue;
-    const cx = x0 + g * dx + bw / 2, qx = x0 + WK.q * dx + bw / 2, dist = Math.abs(WK.q - g);
-    const a = WK.mode === 'att' ? 0.25 + 0.5 * Math.abs(Math.sin(g * 1.7 + WK.q)) : Math.exp(-w * (dist - 1));
-    const h = 34 + dist * 17;
-    s += '<path d="M' + qx.toFixed(1) + ' ' + y + ' Q' + ((qx + cx) / 2).toFixed(1) + ' ' + (y - h * 1.6).toFixed(1) + ' ' + cx.toFixed(1) + ' ' + y +
-      '" fill="none" stroke="#C9A227" stroke-width="' + (1 + 8 * a).toFixed(2) + '" opacity="' + (0.15 + 0.85 * a).toFixed(2) + '" stroke-linecap="round"/>';
-  }
-  for (let g = 0; g < n; g++) {
-    const cx = x0 + g * dx, on = g === WK.q;
-    s += '<g data-g="' + g + '" style="cursor:pointer"><rect x="' + cx.toFixed(1) + '" y="' + y + '" width="' + bw + '" height="54" rx="6" fill="' +
-      (on ? '#C9A227' : '#24365E') + '" stroke="' + (on ? '#C9A227' : '#5B6F96') + '" stroke-width="2"/><text x="' + (cx + bw / 2).toFixed(1) + '" y="' + (y + 36) +
-      '" font-size="25" font-weight="600" text-anchor="middle" fill="' + (on ? '#1B2A4A' : '#C9D3E3') + '">p' + g + '</text></g>';
-  }
-  s += '<text x="0" y="24" font-size="22" fill="#C9D3E3">' + (WK.mode === 'att' ? 'Attention (ViT)' : 'Bi-WKV (RWKV)') + ': arc width = how much p' + WK.q + ' weighs that patch</text>';
-  $('wksv').innerHTML = s;
-  $('wkcap').innerHTML = WK.mode === 'att' ? 'Every pair gets its own score: N × N comparisons. These weights are made up.'
-    : 'Weight = e<sup>−w·(distance−1)</sup>, from two running sums: left to right, then right to left.';
-  $('wkdec').classList.toggle('off', WK.mode === 'att');
-  $('wkA').classList.toggle('on', WK.mode === 'att'); $('wkW').classList.toggle('on', WK.mode === 'wkv');
-  $('wkA').setAttribute('aria-pressed', WK.mode === 'att'); $('wkW').setAttribute('aria-pressed', WK.mode === 'wkv');
+/* ---------- scene 2: timelapse, image side 224 -> 1024 px; an illustration of the cost formulas ---------- */
+const TX = {raf: 0, side: 1024};
+const TXG = $('txsv').dataset.geo.split(',').map(Number);   /* W, H, l, r, t, b, xmax, ymax */
+function txXY(N, v) {
+  const [W, H, l, r, t, b, xmax, ymax] = TXG;
+  return [l + (W - l - r) * N / xmax, t + (H - t - b) * (1 - Math.min(v, ymax) / ymax)];
 }
-function wkCost() {
-  const r = +$('wkres').value, N = Math.pow(Math.floor(r / 16), 2), F = v => v.toLocaleString('en-US');
-  $('wkrv').textContent = r + ' px'; $('wkN').textContent = F(N); $('wkP').textContent = F(N * N); $('wkS').textContent = F(2 * N);
+function txSet(side) {
+  side = Math.max(224, Math.min(1024, side)); TX.side = side;
+  const n = Math.floor(side / 16), N = n * n, F = v => v.toLocaleString('en-US');
+  const px = 440 * (0.35 + 0.65 * (side - 224) / 800), box = $('txbox');
+  box.style.width = box.style.height = px.toFixed(1) + 'px';
+  $('txgrid').style.backgroundSize = (px / n).toFixed(3) + 'px ' + (px / n).toFixed(3) + 'px';
+  $('txside').textContent = 'image side: ' + Math.round(side) + ' px, ' + n + ' × ' + n + ' patches';
+  $('txN').textContent = F(N); $('txP').textContent = F(N * N); $('txS').textContent = F(2 * N);
+  $('txres').value = side; $('txrv').textContent = Math.round(side) + ' px';
+  /* curves: relative cost against patches, 1x at 196 patches; continuous in the side so they draw smoothly */
+  const q = [], li = [];
+  for (let s = 224; ; s = Math.min(side, s + 8)) {
+    const Nc = (s / 16) * (s / 16), a = txXY(Nc, (Nc / 196) * (Nc / 196)), c = txXY(Nc, Nc / 196);
+    q.push(a[0].toFixed(1) + ',' + a[1].toFixed(1)); li.push(c[0].toFixed(1) + ',' + c[1].toFixed(1));
+    if (s >= side) break;
+  }
+  $('txq').setAttribute('points', q.join(' ')); $('txl').setAttribute('points', li.join(' '));
+  const Nc = (side / 16) * (side / 16), rq = (Nc / 196) * (Nc / 196), rl = Nc / 196, A = txXY(Nc, rq), B = txXY(Nc, rl);
+  $('txqd').setAttribute('cx', A[0]); $('txqd').setAttribute('cy', A[1]); $('txld').setAttribute('cx', B[0]); $('txld').setAttribute('cy', B[1]);
+  const qv = $('txqv'), lv = $('txlv'), apart = B[1] - A[1] > 34;
+  qv.textContent = Math.round(rq) + '×'; qv.setAttribute('x', A[0] + 16); qv.setAttribute('y', Math.max(A[1] + 10, 100));
+  lv.textContent = (rl < 10 ? rl.toFixed(1) : Math.round(rl)) + '×'; lv.setAttribute('x', B[0] + 16); lv.setAttribute('y', B[1] + 10);
+  lv.style.display = apart ? '' : 'none';
 }
+function txStop() { cancelAnimationFrame(TX.raf); TX.raf = 0; }
+function txPlay() {
+  txStop();
+  if (RM) { txSet(1024); return; }
+  const t0 = performance.now(), dur = 7000;
+  txSet(224);
+  const tick = now => {
+    const u = Math.min(1, (now - t0) / dur), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;   /* ease-in-out */
+    txSet(224 + 800 * e);
+    TX.raf = u < 1 ? requestAnimationFrame(tick) : 0;
+  };
+  TX.raf = requestAnimationFrame(tick);
+}
+HOOK.s2 = {enter: txPlay, leave: txStop};
 /* controls inside a scene never move the slides: no click bubbling, and sliders keep their own keys */
 function guard(root) {
   root.querySelectorAll('button,input,svg[data-click]').forEach(el => el.addEventListener('click', e => e.stopPropagation()));
@@ -340,13 +357,9 @@ function guard(root) {
     el.addEventListener('pointerup', () => setTimeout(() => el.blur(), 0));   /* after a drag, arrows move slides again */
   });
 }
-$('wksv').addEventListener('click', e => { const g = e.target.closest('[data-g]'); if (g) { WK.q = +g.dataset.g; wkDraw(); } });
-$('wkA').addEventListener('click', e => { WK.mode = 'att'; wkDraw(); e.currentTarget.blur(); });
-$('wkW').addEventListener('click', e => { WK.mode = 'wkv'; wkDraw(); e.currentTarget.blur(); });
-$('wkw').addEventListener('input', wkDraw);
-$('wkres').addEventListener('input', wkCost);
+$('txres').addEventListener('input', e => { txStop(); txSet(+e.target.value); });   /* manual scrub pauses the timelapse */
 guard($('s2'));
-wkDraw(); wkCost();
+txSet(1024);   /* final state until the scene is entered: print, reduced motion and the offline file show 1024 px */
 HOOK.s8 = {step(k) { $('s8c').classList.toggle('joined', k >= 2); }};
 """
 
@@ -385,6 +398,37 @@ def _svg_braces():
             out.append(f"<text x='{m:.1f}' y='{y0 + h + 72 + 32 * k}' font-size='26' text-anchor='middle' fill='#FFFFFF' "
                        f"style='animation-delay:{dl + .45:.2f}s'>{line}</text>")
     return "".join(out) + "</svg>"
+
+
+COST = dict(W=780, H=480, l=92, r=120, t=86, b=70, xmax=4096, ymax=450)
+
+
+def _svg_cost():
+    """Scene 2: axes of the cost chart (relative cost vs patches N). The two curves, the dots and their values are drawn
+    by txSet() in sync with the timelapse; geometry is in data-geo so JS and Python share it."""
+    c = COST
+    W, H, l, r, t, b = c["W"], c["H"], c["l"], c["r"], c["t"], c["b"]
+    X = lambda n: l + (W - l - r) * n / c["xmax"]  # noqa: E731
+    Y = lambda v: t + (H - t - b) * (1 - v / c["ymax"])  # noqa: E731
+    g = [f"<svg id='txsv' viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' data-geo='{W},{H},{l},{r},{t},{b},{c['xmax']},{c['ymax']}' "
+         f"aria-label='illustration: relative cost against the number of patches, quadratic for attention, linear for Vision-RWKV'>",
+         "<line x1='0' y1='18' x2='34' y2='18' stroke='#C9D3E3' stroke-width='4' stroke-dasharray='9 6'/>"
+         f"<text x='46' y='26' font-size='24' fill='#C9D3E3' data-max='{W - 50}'>attention (ViT): grows with N², quadratic</text>"
+         "<line x1='0' y1='54' x2='34' y2='54' stroke='#FFFFFF' stroke-width='6'/>"
+         f"<text x='46' y='62' font-size='24' font-weight='600' fill='#FFFFFF' data-max='{W - 50}'>Vision-RWKV: grows with N, linear</text>"]
+    for v in (0, 100, 200, 300, 400):
+        g.append(f"<line x1='{l}' y1='{Y(v):.1f}' x2='{W - r}' y2='{Y(v):.1f}' stroke='#3A4E78'/>"
+                 f"<text x='{l - 12}' y='{Y(v) + 8:.1f}' font-size='22' text-anchor='end' fill='#C9D3E3'>{v}×</text>")
+    for n in (0, 1024, 2048, 3072, 4096):
+        g.append(f"<text x='{X(n):.1f}' y='{H - b + 30}' font-size='22' text-anchor='middle' fill='#C9D3E3'>{n:,}</text>")
+    g.append(f"<line x1='{X(196):.1f}' y1='{t}' x2='{X(196):.1f}' y2='{H - b}' stroke='#C9D3E3' stroke-dasharray='4 6'/>"
+             f"<text x='{l}' y='{H - 6}' font-size='21' fill='#C9D3E3' data-max='{W - l}'>x: patches N; y: cost relative to this model's 196 patches</text>"
+             "<polyline id='txq' fill='none' stroke='#C9D3E3' stroke-width='4' stroke-dasharray='9 6' stroke-linejoin='round'/>"
+             "<polyline id='txl' fill='none' stroke='#FFFFFF' stroke-width='6' stroke-linejoin='round'/>"
+             "<circle id='txqd' r='8' fill='#C9D3E3'/><circle id='txld' r='9' fill='#FFFFFF'/>"
+             "<text id='txqv' font-size='28' font-weight='600' fill='#C9D3E3'></text>"
+             "<text id='txlv' font-size='28' font-weight='600' fill='#FFFFFF'></text>")
+    return "".join(g) + "</svg>"
 
 
 def _svg_band():
@@ -444,17 +488,16 @@ def bodies(hy):
     rp = RP
     ic = _icons()
     return {
-        "s2": f"""<h2>Why {hy('Vision-RWKV')}: patches mixed in linear time</h2>
-<div class='row2'><div class='wk'>
-<div class='wkbar'><button id='wkA' class='btn' aria-pressed='false'>Attention (ViT)</button><button id='wkW' class='btn on' aria-pressed='true'>{hy('Bi-WKV')} (RWKV)</button>
-<span class='hint'>Click a patch to make it the query</span></div>
-<svg id='wksv' viewBox='0 0 1060 330' role='img' aria-label='illustration: how the query patch weighs the other patches'></svg>
-<p id='wkcap' class='wkcap'></p>
-<div id='wkdec' class='sl'><span>Decay w</span><input id='wkw' class='rng' type='range' min='0' max='80' step='1' value='35' aria-label='decay w'><b id='wkwv'>0.35</b></div>
-<div class='sl'><span>Image side</span><input id='wkres' class='rng' type='range' min='224' max='1024' step='32' value='224' aria-label='image side in pixels'><b id='wkrv'>224 px</b></div>
-<div class='cnt'><div><span>Patches N</span><b id='wkN'>196</b></div><div class='att'><span>Attention pairs, N²</span><b id='wkP'>38,416</b></div>
-<div class='wk'><span>Bi-WKV steps, 2N</span><b id='wkS'>392</b></div></div>
-<p class='illu'><b>Illustration.</b> The attention weights are made up; the {hy('Bi-WKV')} weights follow the decay formula. Patches are 16 × 16 pixels.</p>
+        "s2": f"""<h2>Why {hy('Vision-RWKV')}: its cost grows linearly, not quadratically</h2>
+<div class='row2'><div>
+<div class='txv'><div class='txpic'><div class='txstage'><div id='txbox' class='txbox'><img class='f0img' alt=''><div id='txgrid' class='txgrid'></div></div></div>
+<p id='txside' class='txside'>image side: 1024 px</p></div>
+<div>{_svg_cost()}</div></div>
+<div class='cnt'><div><span>Patches N</span><b id='txN'>4,096</b></div><div class='att'><span>Attention pairs, N²</span><b id='txP'>16,777,216</b></div>
+<div class='wk'><span>Bi-WKV steps, 2N</span><b id='txS'>8,192</b></div></div>
+<div class='sl'><span>Image side</span><input id='txres' class='rng' type='range' min='224' max='1024' step='32' value='1024' aria-label='image side in pixels'><b id='txrv'>1024 px</b></div>
+<p class='illu'><b>Illustration.</b> The curves are the cost formulas, not measurements: attention compares every pair of patches (N²);
+{hy('Vision-RWKV')} sweeps the patches once each way (2N). Patches are 16 × 16 pixels; r replays.</p>
 </div>
 <ul class='why'>
 <li><b>Linear cost</b><span>Running sums pass a summary from patch to patch: the work grows with N, not N².</span></li>

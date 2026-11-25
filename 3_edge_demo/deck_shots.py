@@ -49,6 +49,8 @@ def shoot_scene(pg, url, sid, path, wait_ms):
     for _ in range(pg.evaluate("maxStep(scenes[idx])")):
         pg.keyboard.press("ArrowRight")
     pg.wait_for_timeout(wait_ms)
+    if sid == "s2":
+        pg.wait_for_timeout(7000)  # the timelapse: shoot its final state
     if sid == "s5":
         pg.keyboard.press("k")  # pause the player so the shot is a stable frame
     pg.screenshot(path=str(path))
