@@ -17,6 +17,7 @@
 # Does not touch the image demo (run_phone_demo.sh / demo.py).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. 3_edge_demo/sdk_env.sh   # QAIRT_SDK_ROOT for the NPU runtime timer, this process and its children only
 PY="${PY:-python}"
 N="${N:-60}"
 FPS="${FPS:-30}"

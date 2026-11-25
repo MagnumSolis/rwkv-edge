@@ -48,6 +48,15 @@ STAGE_NAMES = {"decode": "decoding the clip", "laptop": "the laptop FP32 pass", 
                "npu": "the phone NPU call", "pull": "the pull from the phone", "results": "comparing and building the results"}
 
 
+def sdk_env():
+    """QAIRT SDK variables for a run subprocess (same rule as sdk_env.sh), and the timer it will get."""
+    root = Path(os.environ.get("QAIRT_SDK_ROOT") or Path.home() / "qnn/qairt/2.51.0.260929")
+    viewer = root / "bin" / "x86_64-linux-clang" / "qnn-profile-viewer"
+    if os.access(viewer, os.X_OK):
+        return {"QAIRT_SDK_ROOT": str(root), "QNN_SDK_ROOT": os.environ.get("QNN_SDK_ROOT") or str(root)}, "runtime"
+    return {}, "wall"
+
+
 def _adb_line(line):
     return "[adb]" in line or "[dry]" in line
 
@@ -191,7 +200,7 @@ class Deck:
     def _run(self, job):
         a = self.a
         env = dict(os.environ, TZ=os.environ.get("TZ", "Asia/Kolkata"), PYTHONUNBUFFERED="1", NO_OPEN="1",
-                   CLIP=job.clip, PY=a.py, OUT_ROOT=str(self.out_root))
+                   CLIP=job.clip, PY=a.py, OUT_ROOT=str(self.out_root), **sdk_env()[0])
         if a.serial:
             env["ADB_SERIAL"] = a.serial
         if a.adb:
@@ -260,9 +269,9 @@ def make_handler(deck):
                 if path in ("/", "/index.html", "/deck.html"):
                     return self._send(200, deck.page(), "text/html; charset=utf-8")
                 if path == "/api/health":
-                    return self._send(200, {"ok": True, "dry": deck.a.dry, "busy": deck.busy()})
+                    return self._send(200, {"ok": True, "dry": deck.a.dry, "busy": deck.busy(), "timer": sdk_env()[1]})
                 if path == "/api/clips":
-                    return self._send(200, {"dry": deck.a.dry, "clips": deck.clips()})
+                    return self._send(200, {"dry": deck.a.dry, "timer": sdk_env()[1], "clips": deck.clips()})
                 if path.startswith("/clips/"):
                     name = path[len("/clips/"):]
                     posters = {c["poster"] for c in deck.clips() if c.get("poster")}

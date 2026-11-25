@@ -555,7 +555,8 @@ async function initPick() {
   }
   try {
     const j = await api('/api/clips');
-    $('pNote').textContent = j.dry ? 'Rehearsal server: every run is a dry run (no phone).' : '';
+    $('pNote').textContent = j.dry ? 'Rehearsal server: every run is a dry run (no phone).'
+      : (j.timer === 'wall' ? 'NPU timer unavailable on this laptop: live runs will be wall-clock, shown but not graded.' : '');
     $('pTiles').innerHTML = j.clips.map(c => '<button class="tile" data-clip="' + esc(c.file) + '"><img src="/clips/' + encodeURIComponent(c.poster) +
       '" alt=""><span class="tt">' + esc(c.title || c.subject) + '</span><span class="cr">' + esc(c.credit) + '</span></button>').join('') +
       '<label class="tile up" id="pUp"><input type="file" accept="video/mp4" id="pFile"><span class="plus">+</span><span class="tt">Choose another video</span><span class="cr">an mp4 from this laptop</span></label>';

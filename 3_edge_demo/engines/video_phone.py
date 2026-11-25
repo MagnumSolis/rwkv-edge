@@ -164,15 +164,34 @@ def npu_times(run_dir, n, call_ms=None, viewer="auto", log=print):
             "note": note}
 
 
+LIBCXX_DIR = Path("~/.local/share/sdk-libs/root/usr/lib/x86_64-linux-gnu").expanduser()  # user-local libc++ (no sudo)
+
+
+def viewer_env(viewer, base=None):
+    """Environment for the qnn-profile-viewer child ONLY: the SDK's bin dir on PATH and its lib dir (plus a
+    user-local libc++ if present, or $QNN_VIEWER_LD_PATH) on LD_LIBRARY_PATH. The demo's own process keeps
+    its environment, so SDK libraries never shadow the ones onnxruntime loads."""
+    env = dict(os.environ if base is None else base)
+    sdk = Path(viewer).resolve().parents[2]  # <sdk>/bin/x86_64-linux-clang/qnn-profile-viewer
+    extra = [str(d) for d in (sdk / "lib" / "x86_64-linux-clang", LIBCXX_DIR) if d.is_dir()]
+    extra += [p for p in env.get("QNN_VIEWER_LD_PATH", "").split(":") if p]
+    env["LD_LIBRARY_PATH"] = ":".join(extra + [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if p])
+    env["PATH"] = str(Path(viewer).parent) + os.pathsep + env.get("PATH", "")
+    env.setdefault("QNN_SDK_ROOT", str(sdk))
+    env.setdefault("QAIRT_SDK_ROOT", str(sdk))
+    return env
+
+
 def _convert_profile(viewer, prof_log, csv, txt, log):
     args = ["--input_log", str(prof_log), "--output", str(csv)]
     tries = [[viewer] + args]
     if shutil.which("conda"):
         tries.append(["conda", "run", "-n", "qnn", viewer] + args)  # as scripts/demo_device.sh does
     last = ""
+    env = viewer_env(viewer)
     for cmd in tries:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
             txt.write_text(r.stdout + r.stderr)
             if r.returncode == 0 and csv.exists():
                 log(f"[timer] {' '.join(cmd[:4])} ... -> {csv.name}")

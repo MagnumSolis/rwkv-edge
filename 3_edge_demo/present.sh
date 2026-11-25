@@ -22,6 +22,12 @@ for a in "$@"; do
   esac
 done
 [ -x "$PY" ] || { echo "python not found at $PY (set PY=...)"; exit 1; }
+. 3_edge_demo/sdk_env.sh   # QAIRT_SDK_ROOT for the server's runs (this process and its children only)
+if [ "$SDK_TIMER" = "runtime" ]; then
+  echo "NPU TIMER: qnn-profile-viewer found; runs are timed by the runtime and graded"
+else
+  echo "NPU TIMER NOT AVAILABLE: no qnn-profile-viewer at $SDK_VIEWER; live runs will be wall-clock and not graded"
+fi
 
 if [ -z "$DRY" ]; then
   if [ ! -x "$ADB" ]; then
