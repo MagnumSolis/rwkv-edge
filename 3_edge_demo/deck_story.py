@@ -71,15 +71,16 @@ CSS = r"""
 .rlab{font-size:22px;color:var(--steel)}
 .illu{font-size:22px;color:var(--steel);font-style:normal}
 .illu b{color:#fff;font-weight:600}
-.go .draw1{stroke-dasharray:1;stroke-dashoffset:1;animation:dash .7s ease-out .1s forwards}
-.go .draw2{stroke-dasharray:1;stroke-dashoffset:1;animation:dash .7s ease-out .5s forwards}
-@keyframes dash{to{stroke-dashoffset:0}}
+.draw1,.draw2{stroke-dasharray:1}
+.go .draw1{animation:dash .7s ease-out .1s both}
+.go .draw2{animation:dash .7s ease-out .5s both}
+@keyframes dash{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 /* scene 2 */
 #s2 .row2{display:grid;grid-template-columns:900px 1fr;gap:70px}
 #s2 .why{margin:0;padding:0;list-style:none}
 #s2 .why li{font-size:30px;line-height:1.3;margin-bottom:26px;padding-left:22px;border-left:6px solid var(--rule)}
 #s2 .why li b{display:block;font-weight:600;color:#fff}
-#s2 .why li span{color:var(--steel)}
+#s2 .why li>span{color:var(--steel)}
 #s2 .tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:60px;margin-top:26px;border-top:2px solid var(--rule);padding-top:22px}
 #s2 .tg .k{font-size:28px;color:var(--steel)}
 #s2 .tg .sub{font-size:26px;color:var(--steel)}
@@ -144,7 +145,7 @@ display:flex;align-items:center;justify-content:center;font-size:32px;font-weigh
 #s10 .notes{margin:0;padding:0;list-style:none}
 #s10 .notes li{font-size:28px;line-height:1.35;margin-bottom:24px;padding-left:22px;border-left:6px solid var(--rule)}
 #s10 .notes li b{font-weight:600;display:block;color:#fff}
-#s10 .notes li span{color:var(--steel)}
+#s10 .notes li>span{color:var(--steel)}
 #s10 .tbar{display:flex;height:64px;border-radius:var(--r);overflow:hidden;margin:14px 0 18px}
 #s10 .tbar i{display:block;height:100%;transform-origin:0 50%}
 #s10.go .tbar i{animation:grow .6s ease-out both}
@@ -174,7 +175,7 @@ display:flex;align-items:center;justify-content:center;font-size:32px;font-weigh
 #sA3 .fr b{color:#fff;font-weight:600}
 #sA3 .fr.mis b{color:#E8807F}
 #sA3 .fr.warm img{outline:3px solid var(--steel)}
-@media print{#s8 .trainbox .train{opacity:1!important;transform:none!important}#s8 .trainbox .one{opacity:0!important}}
+@media print{#s8 .trainbox .train{opacity:1!important;transform:none!important}#s8 .trainbox .one{opacity:0!important}#s3 .sweep{left:110px}}
 """
 
 JS = r"""
@@ -238,7 +239,7 @@ HOOK.s8 = {step(k) { $('s8train').classList.toggle('joined', k >= 1); }};
 
 def _svg_curves():
     """Scene 2 illustration: relative cost of attention (N^2) vs a linear scan (N), both 1 at N = 196."""
-    W, H, l, r, t, b = 900, 470, 70, 30, 30, 64
+    W, H, l, r, t, b = 900, 470, 70, 210, 30, 64  # right margin holds the end labels of the two curves
     nmax, ymax = 1024, (1024 / 196) ** 2 * 1.05
     X = lambda n: l + (W - l - r) * n / nmax  # noqa: E731
     Y = lambda v: t + (H - t - b) * (1 - v / ymax)  # noqa: E731
@@ -254,8 +255,11 @@ def _svg_curves():
              f"<text x='{X(196) + 10:.1f}' y='{t + 24}' font-size='24' fill='#C9D3E3'>this model: 14×14 = 196 patches</text>")
     g.append(f"<polyline class='draw1' pathLength='1' points='{quad}' fill='none' stroke='#C9D3E3' stroke-width='4' stroke-dasharray='1'/>"
              f"<polyline class='draw2' pathLength='1' points='{lin}' fill='none' stroke='#FFFFFF' stroke-width='6'/>")
-    g.append(f"<text x='{X(700):.1f}' y='{Y((700 / 196) ** 2) - 16:.1f}' font-size='26' fill='#C9D3E3' text-anchor='end'>attention: grows with N²</text>"
-             f"<text x='{W - r}' y='{Y(1024 / 196) - 16:.1f}' font-size='26' font-weight='600' fill='#FFFFFF' text-anchor='end'>Vision-RWKV scan: grows with N</text>")
+    xe = W - r + 14  # end labels sit past the curve ends, never on a curve
+    g.append(f"<text x='{xe}' y='{Y((1024 / 196) ** 2) + 2:.1f}' font-size='26' fill='#C9D3E3'>attention</text>"
+             f"<text x='{xe}' y='{Y((1024 / 196) ** 2) + 32:.1f}' font-size='24' fill='#C9D3E3'>grows with N²</text>"
+             f"<text x='{xe}' y='{Y(1024 / 196) - 4:.1f}' font-size='26' font-weight='600' fill='#FFFFFF'>Vision-RWKV</text>"
+             f"<text x='{xe}' y='{Y(1024 / 196) + 26:.1f}' font-size='24' fill='#FFFFFF'>grows with N</text>")
     g.append(f"<text x='{l}' y='{H - 4}' font-size='22' fill='#C9D3E3'>patches N (cost relative to N = 196)</text>")
     return "".join(g) + "</svg>"
 
@@ -271,7 +275,7 @@ def _vec_strip():
 
 def _svg_band():
     """Scene 7 illustration: rounding-error band along the scan, INT8 widening, INT16 flat."""
-    W, H, l, r, t, b = 960, 330, 70, 20, 20, 60
+    W, H, l, r, t, b = 960, 356, 70, 20, 20, 92
     X = lambda s: l + (W - l - r) * s / 196  # noqa: E731
     Y = lambda v: t + (H - t - b) * (1 - (v + 50) / 100)  # noqa: E731
 
@@ -285,9 +289,9 @@ def _svg_band():
          f"<polygon points='{band(lambda s: 2.2)}' fill='#1A7F37' fill-opacity='.95'/>",
          f"<text x='{X(196) - 6:.1f}' y='{Y(40):.1f}' font-size='26' font-weight='600' fill='#E8807F' text-anchor='end'>naive INT8: error compounds</text>",
          f"<text x='{X(196) - 6:.1f}' y='{Y(-8) + 26:.1f}' font-size='26' font-weight='600' fill='#7FD08F' text-anchor='end'>INT16 activations: stays flat</text>",
-         f"<text x='{l}' y='{H - 26}' font-size='22' fill='#C9D3E3'>scan step 0</text>",
-         f"<text x='{W - r}' y='{H - 26}' font-size='22' fill='#C9D3E3' text-anchor='end'>step 196</text>",
-         f"<text x='{l}' y='{H - 2}' font-size='22' fill='#C9D3E3'>Illustration, not measured: the shape of the problem, not data.</text>"]
+         f"<text x='{l}' y='{H - b + 28}' font-size='22' fill='#C9D3E3'>scan step 0</text>",
+         f"<text x='{W - r}' y='{H - b + 28}' font-size='22' fill='#C9D3E3' text-anchor='end'>step 196</text>",
+         f"<text x='{l}' y='{H - 6}' font-size='22' fill='#C9D3E3'>Illustration, not measured: the shape of the problem, not data.</text>"]
     return "".join(g) + "</svg>"
 
 
