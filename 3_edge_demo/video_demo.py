@@ -159,6 +159,12 @@ def write_outputs(out, R, thumbs, rebuilt_from=None):
     (out / "index.html").write_text(render_video(R, thumbs, rebuilt_from=rebuilt_from), encoding="utf-8")
     (out / "results.json").write_text(json.dumps(R, indent=2, default=str))
     print(f"[page] {(out / 'index.html').resolve()}", flush=True)
+    try:  # the presentation deck; a deck failure must never break the run
+        from deck_page import render_deck
+        (out / "deck.html").write_text(render_deck(R, thumbs, rebuilt_from=rebuilt_from), encoding="utf-8")
+        print(f"[deck] {(out / 'deck.html').resolve()}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[deck] WARNING: deck.html not written: {type(e).__name__}: {e}", flush=True)
     return out / "index.html"
 
 
