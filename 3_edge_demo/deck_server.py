@@ -48,13 +48,26 @@ STAGE_NAMES = {"decode": "decoding the clip", "laptop": "the laptop FP32 pass", 
                "npu": "the phone NPU call", "pull": "the pull from the phone", "results": "comparing and building the results"}
 
 
+_SDK = {}
+
+
 def sdk_env():
-    """QAIRT SDK variables for a run subprocess (same rule as sdk_env.sh), and the timer it will get."""
-    root = Path(os.environ.get("QAIRT_SDK_ROOT") or Path.home() / "qnn/qairt/2.51.0.260929")
-    viewer = root / "bin" / "x86_64-linux-clang" / "qnn-profile-viewer"
-    if os.access(viewer, os.X_OK):
-        return {"QAIRT_SDK_ROOT": str(root), "QNN_SDK_ROOT": os.environ.get("QNN_SDK_ROOT") or str(root)}, "runtime"
-    return {}, "wall"
+    """QAIRT SDK variables for a run subprocess (same rule as sdk_env.sh), and the timer it will get.
+    The viewer must actually start with its libraries (SDK lib dir + user-local libc++), checked once."""
+    if not _SDK:
+        root = Path(os.environ.get("QAIRT_SDK_ROOT") or Path.home() / "qnn/qairt/2.51.0.260929")
+        viewer = root / "bin" / "x86_64-linux-clang" / "qnn-profile-viewer"
+        ld = f"{root}/lib/x86_64-linux-clang:{Path.home()}/.local/share/sdk-libs/root/usr/lib/x86_64-linux-gnu"
+        ok = False
+        if os.access(viewer, os.X_OK):
+            try:
+                ok = subprocess.run([str(viewer), "--help"], capture_output=True, timeout=20,
+                                    env=dict(os.environ, LD_LIBRARY_PATH=ld)).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                ok = False
+        _SDK["env"] = {"QAIRT_SDK_ROOT": str(root), "QNN_SDK_ROOT": os.environ.get("QNN_SDK_ROOT") or str(root)} if ok else {}
+        _SDK["timer"] = "runtime" if ok else "wall"
+    return _SDK["env"], _SDK["timer"]
 
 
 def _adb_line(line):

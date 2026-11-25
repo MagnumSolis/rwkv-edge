@@ -44,6 +44,9 @@ Scene P (Pick a video): click a clip. A live run takes about 20 s; then the deck
 - Battery above 80 %, battery saver off.
 - USB cable in; USB debugging authorised for this PC ("Always allow from this computer").
 - Screen unlocked before running present.sh; keep it awake (Developer options: Stay awake).
+- Warm-up, about 10 minutes before: one live run of the clip you will show. It checks the phone and the timer,
+  and caches the clip (a first read from C: once took 30 s instead of 16 s). Do not run many clips back to back
+  just before the talk: a warm phone runs slower.
 
 ## "unauthorized"
 
