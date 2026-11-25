@@ -1,9 +1,10 @@
 """Story scenes of the presentation deck (2, 3, 7, 8, 9, 10, 11, A1, A3): HTML, CSS, JS and presenter notes.
 
 deck_page.render_deck puts these into the same single offline file. Report numbers come from RP below
-(video_page.REPORT plus the VIDEO_DEMO_DESIGN.md A10 numbers it does not carry) and are always labelled
-"report" on screen. Anything drawn to explain rather than measured says "illustration" on screen.
-Run-specific parts (scenes 3, 10, A1, A3) are drawn by applyStory(d), which applyRun calls.
+(video_page.REPORT plus the VIDEO_DEMO_DESIGN.md A10 / docs/14 numbers it does not carry) and are always
+labelled "report" on screen. Anything drawn to explain rather than measured says "illustration" on screen.
+Run-specific parts (scenes 3, 9, A1, A3) are drawn by applyStory(d), which applyRun calls.
+Scene 2 is an interactive illustration (attention vs Bi-WKV); its controls never move the slides.
 """
 import math
 
@@ -11,54 +12,73 @@ from video_page import REPORT
 
 # Report numbers: docs/14 section 2 and docs/18 (VIDEO_DEMO_DESIGN.md A10). Strings, exactly as quoted there.
 RP = dict(REPORT,
-          int8_cos_unrolled="0.283", ops_unrolled="23,007", ops_cumsum="2,288", cumsum_speedup="8.1",
-          dispatch_us="21", dispatch_ms="48", qnn_mb="26.7", qnn_cos="0.999995", qnn_speedup="2.4",
-          mixed_ms="118.2", fp32_cumsum_mb="26.0", top1="33/50", same_class="50/50", mem_cut="85%",
-          over="about 7%", qshift_ops="about 900", target_cos="0.98", target_size="about 75%", target_ms="25")
+          int8_cos_unrolled="0.283", ops_unrolled="23,007", ops_cumsum="2,288",
+          dispatch_us="21", dispatch_ms="48", compute_ms="16", int8_ms="56.8", int8_saved="12%",
+          qnn_mb="26.7", qnn_cos="0.999995", mixed_ms="118.2", top1="33/50", same_class="50/50", mem_cut="85%",
+          over="about 7%", target_cos="0.98", target_size="about 75%", target_ms="25")
 
-# Target talk time per scene (seconds) and presenter notes: what to say, then the likely question and its answer.
-SECS = {"s1": 30, "s2": 50, "s3": 50, "sP": 30, "s4": 30, "s5": 50, "s6": 50, "s7": 55, "s8": 55, "s9": 45,
-        "s10": 40, "s11": 30, "s12": 15, "sA1": 0, "sA2": 0, "sA3": 0}
+# Target talk time per scene (seconds) and presenter notes: what to say, then likely questions with answers
+# (one "Q: ... A: ..." per line).
+SECS = {"s1": 30, "s2": 55, "s3": 45, "sP": 30, "s4": 30, "s5": 60, "s6": 50, "s7": 50, "s8": 70, "s9": 50,
+        "s10": 40, "s11": 30, "sA1": 0, "sA2": 0, "sA3": 0}
 NOTES = {
     "s1": "We put Vision-RWKV on the Hexagon NPU of a OnePlus 15R and checked it frame by frame against the laptop.\n"
           "Colours: blue is the laptop reference, orange is the phone. The gold line is 33.3 ms, one frame at 30 fps.\n"
           "Q: Is this run live? A: The badge says LIVE only for a run made today; otherwise SAVED RUN and its date.",
-    "s2": "Vision-RWKV reads the patches with a linear recurrence, so its cost grows with N, not N squared.\n"
-          "A phone NPU is fastest on integers, but naive post-training quantization breaks RWKV; RWKVQuant reports the same.\n"
-          "Press right three times for the targets: cosine 0.98, about 75% smaller, 25 ms per frame.\n"
-          "Q: Why not a Transformer? A: Attention's cost grows with the square of the patch count.",
-    "s3": "Walk the six steps on frame 0 of this run. Steps 2 to 5 are the compiled model on the NPU; step 6 runs on the laptop.\n"
-          "The scan sweep is an illustration; the binary does not expose its internal state.\n"
-          "Q: Is the label the product? A: No, the feature map is; the label is how we check it by eye.",
+    "s2": "Bi-WKV is on, p5 is the query: each patch weighs the others by distance, through two running sums, one each way.\n"
+          "Click Attention: every pair gets its own score, so the work grows with N squared. The attention weights here are made up: an illustration.\n"
+          "Drag the image side to 1024 px: 4,096 patches, about 16.8 million attention pairs against 8,192 scan steps.\n"
+          "Right side: linear cost; a phone NPU wants integers; but naive post-training quantization breaks RWKV (RWKVQuant).\n"
+          "Q: Why not a Transformer? A: Attention's cost grows with the square of the patch count; at higher resolutions that dominates.\n"
+          "Q: Is the weight exactly e^(-w(distance-1))? A: The real Bi-WKV also scales each patch by e^k; the slider shows the distance decay alone.",
+    "s3": "Walk the six steps on frame 0 of this run. The braces say where each runs: decode and crop on the laptop, steps 2 to 5 on the "
+          "phone NPU, the classifier head on the laptop for both outputs.\n"
+          "The 192 bars and the scan sweep are illustrations; the binary does not expose its internal state.\n"
+          "Q: Why is the classifier on the laptop? A: The NPU returns the feature map; one shared head makes the two labels directly comparable.\n"
+          "Q: What exactly does the cosine compare? A: The 192 x 14 x 14 feature map from the phone against the laptop's, per frame.",
     "sP": "Click a clip; a live run takes about 20 s. Talk through the stages as they fill.\n"
           "On an error, press L and load a saved run.\n"
           "Q: Is the phone really doing the work? A: Yes, one qnn-net-run call on the NPU; the next scene lists every adb call.",
     "s4": "Every adb call of this run, with its time. One qnn-net-run call for all frames.\n"
           "Push and pull are the test setup, not the model.\n"
           "Q: Why so much overhead? A: USB copies and model load; a camera app would feed the NPU directly.",
-    "s5": "k pauses, comma and full stop step a frame. Point at both labels, the cosine, and the gauge against the gold line.\n"
-          "The maps split the class score exactly per patch.\n"
-          "Q: Is the map attention? A: No, it is an exact decomposition of average pool plus the linear head.",
+    "s5": "k pauses, comma and full stop step a frame. Point at the two label cards, the banner, the cosine and the gauge against the gold line.\n"
+          "Toggle the patches, then the overlay: the phone's votes drawn on the frame. Both maps share one colour scale.\n"
+          "Q: Is the map attention? A: No. It is an exact split of the class score per patch: average pool plus the linear head.\n"
+          "Q: Why are the votes spread over the whole frame? A: After 12 blocks of scanning, every patch carries information about the whole image.",
     "s6": "Three numbers first, then press right for the bars. Frame 0 is the warm-up and is excluded.\n"
           "If the runtime timer was unavailable, say so: wall-clock is not graded.\n"
-          "Q: Why about 29 ms here but 26.7 in the report? A: Same binary and timer, different session and frames; runs vary by 1 to 3 ms.",
+          "Q: Why about 30 ms here but 26.7 in the report? A: Same binary and timer, different session and frames; runs vary by 1 to 3 ms.\n"
+          "Q: Is the laptop faster? A: Yes, on this small model the laptop CPU is faster. It is the accuracy reference, not a race.\n"
+          "Q: Is this a camera stream? A: No. The frames go over USB as one batch; a camera app would feed the NPU directly, without push and pull.",
     "s7": "The recurrence reuses its state at every step, so rounding error compounds along the scan. The band is an illustration.\n"
           "Press right for the measured numbers: naive INT8 collapsed; INT16 activations with INT8 weights reached 0.9968 at 7.78 MB.\n"
           "Q: Why not INT8 everywhere? A: Tiny decay factors and large exponentials cannot share 256 levels.",
-    "s8": "The cumsum rewrite cut 23,007 ops to 2,288, bit-exact. On SNPE each op costs about 21 microseconds to dispatch.\n"
-          "Press right: one QNN context binary removes the train. Press again: 521.0 to 64.5 to 26.7 ms, about 7% over 25.\n"
-          "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is the Semester-2 step.",
-    "s9": "Accuracy passed, memory beat its target, latency is a near miss.\n"
-          "Two profiles: QNN fp16 for speed, mixed INT16/INT8 for memory. Press right for the plot.\n"
-          "Q: Why is the small model slower? A: This QAIRT has no native 16-bit NPU path, so 16-bit activations take the slow route.",
-    "s10": "The laptop CPU is faster on this small model; it is the accuracy reference, not a race.\n"
-           "On the heavy Real-ESRGAN x4 model the NPU was about 4 times faster. Power was not measured.\n"
-           "Q: The laptop is faster; why the NPU? A: The NPU works inside a phone's power budget, and wins on heavy models.",
-    "s11": "Four steps, in order. Press right for each. Nothing here is measured yet.\n"
-           "Q: Does the physics head work? A: It is not built yet; this semester validated the features it will read.",
-    "s12": "Recap the three numbers of this run, thank the examiners, take questions.\n"
+    "s8": "The problem: naive INT8 ran 56.8 ms against 64.5 ms for FP32; four times fewer bits saved at most 12%. The mixed model was slower still.\n"
+          "Press right, the diagnosis: SNPE launches the 2,288 ops one at a time, about 21 microseconds each, so about 48 of the 64.5 ms is "
+          "launching, not maths. Like a checkout where each item takes one second to scan but three to hand over.\n"
+          "Press right, the fix: a QNN context binary compiled ahead of time runs the whole graph as one NPU job. 26.7 ms, and the outputs are "
+          "byte-identical to SNPE FP32 on 50 of 50 frames.\n"
+          "Press right, the journey: 521.0 to 64.5 to 26.7 ms. A near miss: about 7% over the 25 ms target, inside the 33.3 ms frame.\n"
+          "Q: Why did quantization not help speed? A: The time went to launches, not arithmetic; fewer bits do not reduce the number of launches.\n"
+          "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.",
+    "s9": "Each gate once: accuracy passed on both profiles, memory beat its target with the memory profile, latency is a near miss with the "
+          "speed profile.\n"
+          "Then this run's three numbers, and the 50-frame benchmark: 33 of 50 correct, the same class as the laptop on all 50.\n"
+          "Q: Why two profiles? A: This QAIRT has no native 16-bit NPU path, so the small mixed model takes a slow route; fp16 is the fast one.\n"
+          "Q: Is the NPU ever faster than the laptop? A: On a heavy model, yes: Real-ESRGAN x4 (294 GMAC per frame) took 294 to 303 ms on the "
+          "NPU against about 1.2 s on the laptop CPU, about 4 times faster (17 Nov 15R run, report).\n"
+          "Q: How much power does it use? A: Power was not measured, so we make no energy claim.",
+    "s10": "These are possibilities, not results: none of these applications is built. What we measured is the backbone.\n"
+           "Private: frames never leave the phone. Offline: no network. Real-time: inside a 30 fps budget. Small: the 7.78 MB memory profile.\n"
+           "The last tile is our own direction for next semester: checking on the phone whether a video is synthetic, from these feature maps.\n"
+           "Q: Can it be small and real-time at once? A: Not yet: the 7.78 MB profile runs at 118.2 ms on this QAIRT. That needs native 16-bit support or fusion.\n"
+           "Q: Has any of this been tried with users? A: No. We measured the backbone on the phone; the applications are directions.",
+    "s11": "Thank the examiners. Next semester: a HOFAR-style trajectory head on these feature maps. It predicts how the features move "
+           "over time; a large prediction error flags motion that breaks physics.\n"
+           "One line on latency: fuse the remaining Q-shift ops to get under 25 ms. Then take questions.\n"
            "Appendix: A1 every measurement, A2 method and credits, A3 every frame.\n"
-           "Q: What is the single next step? A: Fuse the Q-shift ops to get under 25 ms (scene 11).",
+           "Q: Does the detection work? A: It is not built yet; this semester validated the features it will read.",
     "sA1": "For questions: every number of the run on screen, adb overhead kept apart from NPU time.\n"
            "Q: How did you time it? A: The runtime's own per-execute timer; wall-clock is shown separately and never mixed.",
     "sA2": "For questions about method and credits.\n"
@@ -75,15 +95,34 @@ CSS = r"""
 .go .draw1{animation:dash .7s ease-out .1s both}
 .go .draw2{animation:dash .7s ease-out .5s both}
 @keyframes dash{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.btn{font-size:24px;line-height:1.2;background:var(--deep);border:2px solid var(--rule);border-radius:var(--r);padding:8px 18px;cursor:pointer;color:var(--steel)}
+.btn:hover{border-color:var(--steel)}
+.btn.on{border-color:var(--gold);color:#fff;background:#2C3F6B}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input[type=range].rng{-webkit-appearance:none;appearance:none;height:8px;background:var(--deep);border-radius:4px;outline:none;margin:0;cursor:pointer}
+input[type=range].rng::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:var(--gold);border:4px solid var(--navy)}
+input[type=range].rng::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--gold);border:4px solid var(--navy)}
+input[type=range].rng:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(201,162,39,.5)}
 /* scene 2 */
-#s2 .row2{display:grid;grid-template-columns:900px 1fr;gap:70px}
+#s2 h2{margin-bottom:30px}
+#s2 .row2{display:grid;grid-template-columns:1060px 1fr;gap:70px}
+#s2 .wkbar{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+#s2 .wkbar .hint{font-size:24px;color:var(--steel);margin-left:12px}
+#s2 #wksv{display:block;width:1060px;height:330px}
+#s2 .wkcap{font-size:26px;line-height:1.3;color:#fff;min-height:36px;margin:4px 0 18px}
+#s2 .wkcap sup{font-size:.62em}
+#s2 .sl{display:grid;grid-template-columns:170px 1fr 120px;align-items:center;gap:20px;font-size:26px;color:var(--steel);margin-bottom:16px;transition:opacity .2s}
+#s2 .sl b{color:#fff;font-weight:600;text-align:right}
+#s2 .sl.off{opacity:.35}
+#s2 .cnt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:10px 0 14px}
+#s2 .cnt div{border-top:4px solid var(--rule);padding-top:8px}
+#s2 .cnt span{display:block;font-size:24px;color:var(--steel)}
+#s2 .cnt b{display:block;font-size:52px;line-height:1.1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
+#s2 .cnt .att{border-top-color:var(--steel)}#s2 .cnt .wk{border-top-color:var(--gold)}
 #s2 .why{margin:0;padding:0;list-style:none}
-#s2 .why li{font-size:30px;line-height:1.3;margin-bottom:26px;padding-left:22px;border-left:6px solid var(--rule)}
-#s2 .why li b{display:block;font-weight:600;color:#fff}
+#s2 .why li{font-size:28px;line-height:1.3;margin-bottom:34px;padding-left:22px;border-left:6px solid var(--rule)}
+#s2 .why li b{display:block;font-weight:600;color:#fff;font-size:32px;margin-bottom:4px}
 #s2 .why li>span{color:var(--steel)}
-#s2 .tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:60px;margin-top:26px;border-top:2px solid var(--rule);padding-top:22px}
-#s2 .tg .k{font-size:28px;color:var(--steel)}
-#s2 .tg .sub{font-size:26px;color:var(--steel)}
 /* scene 3 */
 #s3 .six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:22px}
 #s3 .stg .vis{position:relative;width:240px;height:240px;border-radius:var(--r);overflow:hidden;background:var(--deep)}
@@ -104,10 +143,8 @@ CSS = r"""
 @keyframes sweep{0%{left:-34px}50%{left:240px}100%{left:-34px}}
 #s3 .t3s div{display:grid;grid-template-columns:1fr auto;font-size:22px;margin:10px 12px 0;color:#fff}
 #s3 .t3s i{grid-column:1/3;display:block;height:10px;background:var(--lap);border-radius:2px;margin-top:3px}
-#s3 .band{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:22px;margin-top:24px}
-#s3 .band div{font-size:24px;line-height:1.3;padding:8px 14px;border-radius:var(--r)}
-#s3 .band .np{grid-column:2/6;background:rgba(217,115,26,.22);border-top:6px solid var(--pho)}
-#s3 .band .lp{background:rgba(46,117,182,.25);border-top:6px solid var(--lap)}
+#s3 .braces{display:block;margin-top:22px}
+#s3.go .braces text{animation:fadein .4s ease-out both}
 /* scene 7 */
 #s7 .row7{display:grid;grid-template-columns:960px 1fr;gap:80px}
 #s7 .eq{font-size:56px;font-weight:600;line-height:1.2;margin-bottom:12px}
@@ -118,50 +155,66 @@ CSS = r"""
 #s7 .ms .sub{font-size:24px;color:var(--steel)}
 #s7 .ms .bad{color:#E8807F}
 /* scene 8 */
-#s8 .row8{display:grid;grid-template-columns:800px 1fr;gap:80px}
-#s8 .k{font-size:28px;color:var(--steel);margin:0 0 8px}
-#s8 .ob{display:grid;grid-template-columns:240px 1fr;align-items:center;font-size:26px;margin-bottom:10px}
-#s8 .ob i{display:block;height:30px;background:var(--pho);border-radius:3px}
-#s8 .trainbox{position:relative;width:792px;height:234px;margin-top:8px}
-#s8 .train{position:absolute;inset:0;transform-origin:0 50%;transition:transform .6s ease-out,opacity .6s ease-out;
-background-image:linear-gradient(90deg,var(--navy) 2px,transparent 2px),linear-gradient(0deg,var(--navy) 2px,transparent 2px);
-background-size:9px 9px;background-color:var(--pho)}
-#s8 .one{position:absolute;left:0;top:0;width:792px;height:234px;background:var(--pho);border-radius:var(--r);opacity:0;
-display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:600;transition:opacity .5s ease-out .2s}
-#s8 .trainbox.joined .train{transform:scaleX(.02);opacity:0}
-#s8 .trainbox.joined .one{opacity:1}
-#s8 .cap{font-size:24px;color:var(--steel);margin-top:10px}
+#s8 h2{margin-bottom:24px}
+#s8 .g8{display:grid;grid-template-columns:1000px 1fr;gap:18px 60px}
+#s8 .say{font-size:25px;line-height:1.3;color:var(--steel);margin-bottom:18px}
+#s8 .say b{display:block;color:#fff;font-weight:600;font-size:30px;line-height:1.2;margin-bottom:4px}
+#s8 .say .an{display:block;margin-top:6px;color:#fff;font-style:normal}
+#s8 .trn{display:grid;grid-template-columns:220px 1fr;align-items:center;margin-bottom:12px}
+#s8 .trn .tl8{font-size:24px;color:var(--steel);line-height:1.2}
+#s8 .tr8{display:flex;height:46px;white-space:nowrap}
+#s8 .tr8 span{display:flex;height:100%}
+#s8 .tr8 .d{display:block;width:24px;height:100%;background:repeating-linear-gradient(45deg,#3A4E78 0 5px,#5B6F96 5px 8px);
+transition:width .7s ease-in-out .5s}
+#s8 .tr8 .c{display:block;width:8px;height:100%;background:var(--pho)}
+#s8 .tr8.joined .d{width:0}
+#s8 .cap8{font-size:22px;color:var(--steel);margin:2px 0 0 220px}
+#s8 .jr{grid-column:1/3}
+#s8 .jr svg{display:block}
 /* scene 9 */
-#s9 .row9{display:grid;grid-template-columns:860px 1fr;gap:70px}
+#s9 h2{margin-bottom:28px}
 #s9 table{border-collapse:collapse;width:100%}
-#s9 td,#s9 th{text-align:left;font-size:28px;padding:14px 12px 14px 0;border-bottom:1px solid var(--rule);vertical-align:top}
-#s9 th{font-size:24px;color:var(--steel);font-weight:400}
-#s9 td .sub{display:block;font-size:22px;color:var(--steel)}
+#s9 td,#s9 th{text-align:left;font-size:30px;padding:12px 18px 12px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+#s9 th{font-size:26px;color:var(--steel);font-weight:400;vertical-align:bottom}
+#s9 th b{display:block;color:#fff;font-weight:600;font-size:30px}
+#s9 th.spd b{color:var(--phot)}
+#s9 td span{display:block;font-size:22px;color:var(--steel)}
+#s9 td.v{font-weight:600;font-size:36px;font-stretch:75%;font-variation-settings:"wdth" 75}
 #s9 .pill{white-space:nowrap}
-#s9 .top1{font-size:28px;color:var(--steel);margin-top:26px}
-#s9 .top1 b{color:#fff;font-weight:600}
+#s9 .rl{margin:10px 0 0}
+#s9 .low{display:grid;grid-template-columns:1080px 1fr;gap:70px;margin-top:40px}
+#s9 .run9 .k,#s9 .top9 .k{font-size:28px;color:var(--steel);margin-bottom:8px}
+#s9 .run9 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px}
+#s9 .run9 .mid{font-size:64px}
+#s9 .run9 .sub{font-size:22px;color:var(--steel);margin-top:4px}
+#s9 .top9 p{font-size:28px;line-height:1.4;color:var(--steel)}
+#s9 .top9 p b{color:#fff;font-weight:600}
 /* scene 10 */
-#s10 .row10{display:grid;grid-template-columns:900px 1fr;gap:80px}
-#s10 .notes{margin:0;padding:0;list-style:none}
-#s10 .notes li{font-size:28px;line-height:1.35;margin-bottom:24px;padding-left:22px;border-left:6px solid var(--rule)}
-#s10 .notes li b{font-weight:600;display:block;color:#fff}
-#s10 .notes li>span{color:var(--steel)}
-#s10 .tbar{display:flex;height:64px;border-radius:var(--r);overflow:hidden;margin:14px 0 18px}
-#s10 .tbar i{display:block;height:100%;transform-origin:0 50%}
-#s10.go .tbar i{animation:grow .6s ease-out both}
-@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-#s10 .tleg div{display:grid;grid-template-columns:28px 1fr auto;align-items:center;font-size:26px;margin-bottom:10px}
-#s10 .tleg i{width:18px;height:18px;border-radius:3px;display:block}
+#s10 h2{margin-bottom:34px}
+#s10 .props{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#s10 .prop{padding:0 34px;border-left:2px solid var(--rule)}
+#s10 .prop:first-child{padding-left:0;border-left:0}
+#s10 .prop svg{display:block;width:112px;height:112px;margin-bottom:12px}
+#s10 .prop b{display:block;font-size:40px;font-weight:600;line-height:1.1}
+#s10 .prop span{display:block;font-size:25px;line-height:1.3;color:var(--steel);margin-top:6px}
+#s10 .apps{margin-top:46px;display:grid;grid-template-columns:1fr 1fr;gap:20px 60px}
+#s10 .apps h3{grid-column:1/3;font-size:30px;font-weight:600;margin:0;color:var(--steel)}
+#s10 .app{display:grid;grid-template-columns:76px 1fr;gap:18px;align-items:center}
+#s10 .app svg{width:76px;height:76px;display:block}
+#s10 .app div{font-size:28px;line-height:1.25}
+#s10 .app div span{display:block;font-size:23px;color:var(--steel)}
+#s10 .app.ours div{color:var(--gold)}
+#s10 .notyet{margin-top:34px;font-size:28px;font-weight:600;border-left:6px solid var(--gold);padding-left:20px}
+#s10 .notyet span{font-weight:400;color:var(--steel)}
 /* scene 11 */
-#s11 .line{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:40px;margin-top:40px}
-#s11 .line:before{content:'';position:absolute;left:0;right:0;top:19px;height:4px;background:var(--rule)}
-#s11 .node{position:relative}
-#s11 .node .dot{width:42px;height:42px;border-radius:50%;background:var(--navy);border:4px solid var(--steel);box-sizing:border-box}
-#s11 .node .n{font-size:24px;color:var(--steel);margin-top:16px}
-#s11 .node .t{font-size:32px;font-weight:600;line-height:1.2;margin-top:4px}
-#s11 .node .d{font-size:26px;line-height:1.3;color:var(--steel);margin-top:8px}
-#s11 .node.shown .dot{border-color:var(--gold)}
-#s11 .now{margin-top:60px}
+#s11 .thx{font-size:150px}
+#s11 .nx{display:grid;grid-template-columns:600px 1fr;gap:70px;margin-top:56px;align-items:center}
+#s11 .nx h3{font-size:30px;font-weight:600;color:var(--gold);margin:0 0 10px}
+#s11 .nx p{font-size:32px;line-height:1.35;margin:0 0 16px}
+#s11 .nx p.lat{font-size:28px;color:var(--steel)}
+#s11 .team{position:absolute;left:120px;right:120px;bottom:72px;display:flex;justify-content:space-between;align-items:flex-end;font-size:30px;line-height:1.4}
+#s11 .team b{font-weight:600}
+#s11 .team .q{font-size:56px;font-weight:600;color:var(--gold)}
 /* A1, A3 */
 #sA1 .kv{display:grid;grid-template-columns:1fr 1fr;gap:0 80px}
 #sA1 .kv div{display:grid;grid-template-columns:1fr auto;gap:20px;font-size:28px;padding:11px 0;border-bottom:1px solid var(--rule)}
@@ -175,7 +228,7 @@ display:flex;align-items:center;justify-content:center;font-size:32px;font-weigh
 #sA3 .fr b{color:#fff;font-weight:600}
 #sA3 .fr.mis b{color:#E8807F}
 #sA3 .fr.warm img{outline:3px solid var(--steel)}
-@media print{#s8 .trainbox .train{opacity:1!important;transform:none!important}#s8 .trainbox .one{opacity:0!important}#s3 .sweep{left:110px}}
+@media print{#s3 .sweep{left:110px}#s8 #s8q .d{width:0!important}}
 """
 
 JS = r"""
@@ -192,25 +245,22 @@ function applyStory(d) {
   $('s3map').innerHTML = mp.map(v => '<i style="background:' + cmap((v - lo) / (hi - lo || 1)) + '"></i>').join('');
   $('s3top').innerHTML = (f0.t3h || []).map(([l, p]) => '<div><span>' + esc(l) + '</span><b>' + (100 * p).toFixed(1) + '%</b><i style="width:' +
     (100 * p).toFixed(1) + '%"></i></div>').join('');
-  /* scene 10: where this run's time went */
-  const box = $('s10time');
-  if (oh.call_ms == null) {
-    box.innerHTML = '<p class="sm" style="font-size:26px">A dry run sends nothing to the phone, so it has no push, call or pull times.</p>';
+  /* scene 9: this run's three numbers */
+  $('r9a').innerHTML = S.agree + '/' + n;
+  $('r9c').innerHTML = f6(S.cos_min);
+  const k9 = $('k9r');
+  if (wall || dry) {
+    $('r9r').innerHTML = 'not timed'; k9.className = 'pill near'; k9.textContent = 'not graded';
+    $('r9rsub').textContent = dry ? 'a dry run has no NPU time' : 'runtime timer unavailable this run';
   } else {
-    const push = oh.push_ms + (oh.bin_push_ms || 0), rest = Math.max(S.total_wall_ms - push - oh.call_ms - oh.pull_ms, 0);
-    const parts = [['Laptop: decode, FP32 reference, page', rest, 'var(--lap)'], ['Push to the phone (USB)', push, '#F0A060'],
-                   ['NPU call: load, ' + n + ' frames, writes', oh.call_ms, 'var(--pho)'], ['Pull from the phone (USB)', oh.pull_ms, '#F0A060']];
-    const tot = parts.reduce((a, p) => a + p[1], 0);
-    box.innerHTML = '<div class="tbar">' + parts.map(p => '<i style="width:' + (100 * p[1] / tot).toFixed(2) + '%;background:' + p[2] + '"></i>').join('') +
-      '</div><div class="tleg">' + parts.map(p => '<div><i style="background:' + p[2] + '"></i><span>' + p[0] + '</span><b>' +
-      (p[1] / 1000).toFixed(2) + ' s</b></div>').join('') + '</div>';
+    $('r9r').innerHTML = U(f2(S.npu_mean_ms), 'ms');
+    const g = grade(S.within_budget === S.npu_n, S.within_budget >= 0.9 * S.npu_n);
+    k9.className = 'pill ' + g; k9.textContent = GWORD[g] + ' vs ' + S.budget_ms.toFixed(1) + ' ms';
+    $('r9rsub').textContent = 'mean NPU time per frame, runtime timer';
   }
-  const lap = S.host_mean_ms;
-  $('s10lap').textContent = wall || dry
-    ? 'This run: ' + f2(lap) + ' ms per frame on the laptop CPU. ' + (dry ? 'A dry run has no NPU time.' : 'The NPU per-frame time was not timed this run.') +
-      ' The report measured ' + RP.lat_qnn + ' ms on the NPU (report).'
-    : 'This run: ' + f2(lap) + ' ms per frame on the laptop CPU vs ' + f2(S.npu_mean_ms) + ' ms on the NPU (runtime timer). ' +
-      (lap < S.npu_mean_ms ? 'The laptop is faster here.' : 'The NPU is faster here.');
+  const ga = grade(S.agree === n, S.agree >= 0.9 * n), gc = grade(S.cos_min >= 0.9999, S.cos_min >= 0.98);
+  $('k9a').className = 'pill ' + ga; $('k9a').textContent = GWORD[ga];
+  $('k9c').className = 'pill ' + gc; $('k9c').textContent = GWORD[gc];
   /* A1: every number of this run */
   const L = d.latency, p = istParts(runDate(d.run));
   const rows = [
@@ -233,35 +283,56 @@ function applyStory(d) {
     '" alt=""><div><b>' + i + ' ' + esc(f.m ? f.h : f.h + ' / ' + f.p) + '</b>' + (f.w ? ' warm-up' : '') + '<br>' + f6(f.c) + ', ' + f2(f.ms) + ' ms</div></div>').join('');
   $('a3strip').querySelectorAll('.fr').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); goFrame(+el.dataset.i); }));
 }
-HOOK.s8 = {step(k) { $('s8train').classList.toggle('joined', k >= 1); }};
+
+/* ---------- scene 2: attention vs Bi-WKV, an illustration (attention weights are made up) ---------- */
+const WK = {mode: 'wkv', q: 5};
+function wkDraw() {
+  const w = +$('wkw').value / 100, n = 12, x0 = 40, bw = 66, dx = (1060 - 2 * x0 - bw) / (n - 1), y = 262;
+  $('wkwv').textContent = w.toFixed(2);
+  let s = '';
+  for (let g = 0; g < n; g++) {
+    if (g === WK.q) continue;
+    const cx = x0 + g * dx + bw / 2, qx = x0 + WK.q * dx + bw / 2, dist = Math.abs(WK.q - g);
+    const a = WK.mode === 'att' ? 0.25 + 0.5 * Math.abs(Math.sin(g * 1.7 + WK.q)) : Math.exp(-w * (dist - 1));
+    const h = 34 + dist * 17;
+    s += '<path d="M' + qx.toFixed(1) + ' ' + y + ' Q' + ((qx + cx) / 2).toFixed(1) + ' ' + (y - h * 1.6).toFixed(1) + ' ' + cx.toFixed(1) + ' ' + y +
+      '" fill="none" stroke="#C9A227" stroke-width="' + (1 + 8 * a).toFixed(2) + '" opacity="' + (0.15 + 0.85 * a).toFixed(2) + '" stroke-linecap="round"/>';
+  }
+  for (let g = 0; g < n; g++) {
+    const cx = x0 + g * dx, on = g === WK.q;
+    s += '<g data-g="' + g + '" style="cursor:pointer"><rect x="' + cx.toFixed(1) + '" y="' + y + '" width="' + bw + '" height="54" rx="6" fill="' +
+      (on ? '#C9A227' : '#24365E') + '" stroke="' + (on ? '#C9A227' : '#5B6F96') + '" stroke-width="2"/><text x="' + (cx + bw / 2).toFixed(1) + '" y="' + (y + 36) +
+      '" font-size="25" font-weight="600" text-anchor="middle" fill="' + (on ? '#1B2A4A' : '#C9D3E3') + '">p' + g + '</text></g>';
+  }
+  s += '<text x="0" y="24" font-size="22" fill="#C9D3E3">' + (WK.mode === 'att' ? 'Attention (ViT)' : 'Bi-WKV (RWKV)') + ': arc width = how much p' + WK.q + ' weighs that patch</text>';
+  $('wksv').innerHTML = s;
+  $('wkcap').innerHTML = WK.mode === 'att' ? 'Every pair gets its own score: N × N comparisons. These weights are made up.'
+    : 'Weight = e<sup>−w·(distance−1)</sup>, from two running sums: left to right, then right to left.';
+  $('wkdec').classList.toggle('off', WK.mode === 'att');
+  $('wkA').classList.toggle('on', WK.mode === 'att'); $('wkW').classList.toggle('on', WK.mode === 'wkv');
+  $('wkA').setAttribute('aria-pressed', WK.mode === 'att'); $('wkW').setAttribute('aria-pressed', WK.mode === 'wkv');
+}
+function wkCost() {
+  const r = +$('wkres').value, N = Math.pow(Math.floor(r / 16), 2), F = v => v.toLocaleString('en-US');
+  $('wkrv').textContent = r + ' px'; $('wkN').textContent = F(N); $('wkP').textContent = F(N * N); $('wkS').textContent = F(2 * N);
+}
+/* controls inside a scene never move the slides: no click bubbling, and sliders keep their own keys */
+function guard(root) {
+  root.querySelectorAll('button,input,svg[data-click]').forEach(el => el.addEventListener('click', e => e.stopPropagation()));
+  root.querySelectorAll('input[type=range]').forEach(el => {
+    el.addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); else el.blur(); });
+    el.addEventListener('pointerup', () => setTimeout(() => el.blur(), 0));   /* after a drag, arrows move slides again */
+  });
+}
+$('wksv').addEventListener('click', e => { const g = e.target.closest('[data-g]'); if (g) { WK.q = +g.dataset.g; wkDraw(); } });
+$('wkA').addEventListener('click', e => { WK.mode = 'att'; wkDraw(); e.currentTarget.blur(); });
+$('wkW').addEventListener('click', e => { WK.mode = 'wkv'; wkDraw(); e.currentTarget.blur(); });
+$('wkw').addEventListener('input', wkDraw);
+$('wkres').addEventListener('input', wkCost);
+guard($('s2'));
+wkDraw(); wkCost();
+HOOK.s8 = {step(k) { $('s8q').classList.toggle('joined', k >= 2); }};
 """
-
-
-def _svg_curves():
-    """Scene 2 illustration: relative cost of attention (N^2) vs a linear scan (N), both 1 at N = 196."""
-    W, H, l, r, t, b = 900, 470, 70, 210, 30, 64  # right margin holds the end labels of the two curves
-    nmax, ymax = 1024, (1024 / 196) ** 2 * 1.05
-    X = lambda n: l + (W - l - r) * n / nmax  # noqa: E731
-    Y = lambda v: t + (H - t - b) * (1 - v / ymax)  # noqa: E731
-    quad = " ".join(f"{X(n):.1f},{Y((n / 196) ** 2):.1f}" for n in range(0, nmax + 1, 16))
-    lin = " ".join(f"{X(n):.1f},{Y(n / 196):.1f}" for n in range(0, nmax + 1, 16))
-    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='illustration: cost against the number of patches'>"]
-    for v in (0, 10, 20):
-        g.append(f"<line x1='{l}' y1='{Y(v):.1f}' x2='{W - r}' y2='{Y(v):.1f}' stroke='#3A4E78'/>"
-                 f"<text x='{l - 12}' y='{Y(v) + 8:.1f}' font-size='24' text-anchor='end' fill='#C9D3E3'>{v}×</text>")
-    for n in (196, 1024):
-        g.append(f"<text x='{X(n):.1f}' y='{H - b + 32}' font-size='24' text-anchor='middle' fill='#C9D3E3'>{n:,}</text>")
-    g.append(f"<line x1='{X(196):.1f}' y1='{t}' x2='{X(196):.1f}' y2='{H - b}' stroke='#C9D3E3' stroke-dasharray='4 6'/>"
-             f"<text x='{X(196) + 10:.1f}' y='{t + 24}' font-size='24' fill='#C9D3E3'>this model: 14×14 = 196 patches</text>")
-    g.append(f"<polyline class='draw1' pathLength='1' points='{quad}' fill='none' stroke='#C9D3E3' stroke-width='4' stroke-dasharray='1'/>"
-             f"<polyline class='draw2' pathLength='1' points='{lin}' fill='none' stroke='#FFFFFF' stroke-width='6'/>")
-    xe = W - r + 14  # end labels sit past the curve ends, never on a curve
-    g.append(f"<text x='{xe}' y='{Y((1024 / 196) ** 2) + 2:.1f}' font-size='26' fill='#C9D3E3'>attention</text>"
-             f"<text x='{xe}' y='{Y((1024 / 196) ** 2) + 32:.1f}' font-size='24' fill='#C9D3E3'>grows with N²</text>"
-             f"<text x='{xe}' y='{Y(1024 / 196) - 4:.1f}' font-size='26' font-weight='600' fill='#FFFFFF'>Vision-RWKV</text>"
-             f"<text x='{xe}' y='{Y(1024 / 196) + 26:.1f}' font-size='24' fill='#FFFFFF'>grows with N</text>")
-    g.append(f"<text x='{l}' y='{H - 4}' font-size='22' fill='#C9D3E3'>patches N (cost relative to N = 196)</text>")
-    return "".join(g) + "</svg>"
 
 
 def _vec_strip():
@@ -271,6 +342,33 @@ def _vec_strip():
         h = 18 + 70 * abs(math.sin(i * 1.7) * math.cos(i * 0.31))
         bars.append(f"<rect x='{i * 1.125:.2f}' y='{96 - h:.1f}' width='0.8' height='{h:.1f}' fill='#C9D3E3'/>")
     return f"<svg class='vec' viewBox='0 0 216 96' preserveAspectRatio='none' aria-hidden='true'>{''.join(bars)}</svg>"
+
+
+def _svg_braces():
+    """Scene 3: curly braces under the six stage columns, opening upwards, tip down, label under the tip."""
+    W, g = 1680, 22
+    cw = (W - 5 * g) / 6
+    spans = [(0, 0, "#2E75B6", "#6FA8DC", "Laptop:", ["decode and crop"]),
+             (1, 4, "#D9731A", "#F0A060", "Phone NPU:", ["the compiled model (FP32 on the laptop as the reference)"]),
+             (5, 5, "#2E75B6", "#6FA8DC", "Laptop:", ["classifier head,", "for both outputs"])]
+    y0, h, r = 6, 50, 20
+    ym = y0 + h / 2
+    out = [f"<svg class='braces' viewBox='0 0 {W} 180' width='{W}' height='180' role='img' "
+           f"aria-label='where each step runs: laptop, phone NPU, laptop'>"]
+    for i, (a, b, col, tcol, t1, t2) in enumerate(spans):
+        x1, x2 = a * (cw + g) + 8, b * (cw + g) + cw - 8
+        m = (x1 + x2) / 2
+        d = (f"M{x1:.1f},{y0} Q{x1:.1f},{ym} {x1 + r:.1f},{ym} L{m - r:.1f},{ym} Q{m:.1f},{ym} {m:.1f},{y0 + h} "
+             f"Q{m:.1f},{ym} {m + r:.1f},{ym} L{x2 - r:.1f},{ym} Q{x2:.1f},{ym} {x2:.1f},{y0}")
+        dl = 0.1 + 0.35 * i
+        out.append(f"<path class='draw1' pathLength='1' d='{d}' fill='none' stroke='{col}' stroke-width='5' stroke-linecap='round' "
+                   f"stroke-linejoin='round' style='animation-delay:{dl:.2f}s'/>")
+        out.append(f"<text x='{m:.1f}' y='{y0 + h + 38}' font-size='28' font-weight='600' text-anchor='middle' fill='{tcol}' "
+                   f"style='animation-delay:{dl + .45:.2f}s'>{t1}</text>")
+        for k, line in enumerate(t2):
+            out.append(f"<text x='{m:.1f}' y='{y0 + h + 72 + 32 * k}' font-size='26' text-anchor='middle' fill='#FFFFFF' "
+                       f"style='animation-delay:{dl + .45:.2f}s'>{line}</text>")
+    return "".join(out) + "</svg>"
 
 
 def _svg_band():
@@ -295,88 +393,142 @@ def _svg_band():
     return "".join(g) + "</svg>"
 
 
-def _svg_journey():
-    """Scene 8: report latencies 521.0 -> 64.5 -> 26.7 ms against the 25 ms target and the 33.3 ms budget line."""
-    W, H, l, r, t, b = 760, 560, 70, 150, 60, 96
-    ymax = 80.0
-    Y = lambda v: t + (H - t - b) * (1 - min(v, ymax) / ymax)  # noqa: E731
-    rp = RP
-    bars = [(float(rp["lat_unrolled"]), rp["lat_unrolled"], "original", "SNPE"),
-            (float(rp["lat_cumsum_snpe"]), rp["lat_cumsum_snpe"], "cumsum", "SNPE"),
-            (float(rp["lat_qnn"]), rp["lat_qnn"], "one binary", "QNN fp16")]
-    bw, gap = 130, (W - l - r - 3 * 130) / 4
-    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='latency per frame, report numbers'>"]
-    for v in (0, 20, 40, 60, 80):
-        g.append(f"<line x1='{l}' y1='{Y(v):.1f}' x2='{W - r}' y2='{Y(v):.1f}' stroke='#3A4E78'/>"
-                 f"<text x='{l - 12}' y='{Y(v) + 8:.1f}' font-size='24' text-anchor='end' fill='#C9D3E3'>{v}</text>")
-    for i, (v, s, lab, rt) in enumerate(bars):
-        x = l + gap + i * (bw + gap)
-        g.append(f"<rect x='{x:.1f}' y='{Y(v):.1f}' width='{bw}' height='{H - b - Y(v):.1f}' fill='#D9731A'/>")
-        if v > ymax:  # off scale: a break, and the value above it
-            g.append(f"<path d='M{x - 6:.1f},{Y(70):.1f} l{bw + 12},-14 v12 l-{bw + 12},14 z' fill='#1B2A4A'/>")
-        g.append(f"<text x='{x + bw / 2:.1f}' y='{Y(min(v, 58)) + 44:.1f}' font-size='32' font-weight='600' text-anchor='middle' fill='#FFFFFF'>{s}</text>"
-                 f"<text x='{x + bw / 2:.1f}' y='{H - b + 32}' font-size='24' text-anchor='middle' fill='#C9D3E3'>{lab}</text>"
-                 f"<text x='{x + bw / 2:.1f}' y='{H - b + 60}' font-size='22' text-anchor='middle' fill='#C9D3E3'>{rt}</text>")
-    g.append(f"<line x1='{l}' y1='{Y(33.3):.1f}' x2='{W - r + 10}' y2='{Y(33.3):.1f}' stroke='#C9A227' stroke-width='4'/>"
-             f"<text x='{W - r + 18}' y='{Y(33.3) - 4:.1f}' font-size='24' font-weight='600' fill='#C9A227'>33.3 ms</text>"
-             f"<text x='{W - r + 18}' y='{Y(33.3) + 20:.1f}' font-size='20' fill='#C9A227'>30 fps frame</text>"
-             f"<line x1='{l}' y1='{Y(25):.1f}' x2='{W - r + 10}' y2='{Y(25):.1f}' stroke='#FFFFFF' stroke-width='3' stroke-dasharray='10 8'/>"
-             f"<text x='{W - r + 18}' y='{Y(25) + 26:.1f}' font-size='24' fill='#FFFFFF'>25 ms</text>"
-             f"<text x='{W - r + 18}' y='{Y(25) + 50:.1f}' font-size='20' fill='#FFFFFF'>target</text>")
-    g.append(f"<text x='0' y='24' font-size='22' fill='#C9D3E3'>ms per frame on the phone (report; axis cut at 80 ms)</text>")
+def _svg_ms():
+    """Scene 8: ms per frame on the phone (report), one bar per variant; step 1 splits the FP32 bar into launches
+    and maths, step 2 adds the QNN binary row. Gold = 33.3 ms frame, dashed = 25 ms target."""
+    W, l, r, top, rh, gap = 1000, 300, 110, 46, 46, 14
+    xmax = 125.0
+    X = lambda v: l + (W - l - r) * v / xmax  # noqa: E731
+    rows = [("FP32, SNPE", RP["lat_cumsum_snpe"], None), ("naive INT8, SNPE", RP["int8_ms"], None),
+            ("mixed INT16/INT8, SNPE", RP["mixed_ms"], None), ("FP32, one QNN binary", RP["lat_qnn"], 2)]
+    H = top + len(rows) * (rh + gap) + 28
+    y_of = lambda i: top + i * (rh + gap)  # noqa: E731
+    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='ms per frame on the phone, report numbers'>",
+         "<defs><pattern id='h8' width='8' height='8' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'>"
+         "<rect width='8' height='8' fill='#3A4E78'/><rect width='3' height='8' fill='#6F86B0'/></pattern></defs>",
+         f"<text x='0' y='24' font-size='23' fill='#C9D3E3'>ms per frame on the phone, cumsum graph (report)</text>"]
+    for i, (lab, v, st) in enumerate(rows):
+        y, fv = y_of(i), float(v)
+        a = f" data-step='{st}'" if st else ""
+        col = "#D9731A"
+        vx = max(X(fv), X(33.3)) + 12  # value label clear of the reference lines
+        g.append(f"<g{a}><text x='0' y='{y + 32}' font-size='25' fill='#FFFFFF'>{lab}</text>"
+                 f"<rect x='{l}' y='{y}' width='{X(fv) - l:.1f}' height='{rh}' rx='3' fill='{col}'/>"
+                 f"<text x='{vx:.1f}' y='{y + 33}' font-size='28' font-weight='600' fill='#FFFFFF'>{v} ms</text>"
+                 + (f"<text x='{vx + 108:.1f}' y='{y + 33}' font-size='24' fill='#F0A060'>one NPU job</text>" if st else "") + "</g>")
+    # step 1: the FP32 bar is mostly launches
+    y, dm = y_of(0), float(RP["dispatch_ms"])
+    g.append(f"<g data-step='1'><rect x='{l}' y='{y}' width='{X(dm) - l:.1f}' height='{rh}' rx='3' fill='url(#h8)'/>"
+             f"<text x='{l + 12}' y='{y + 31}' font-size='23' font-weight='600' fill='#FFFFFF'>launches</text>"
+             f"<text x='{(X(dm) + X(float(RP['lat_cumsum_snpe']))) / 2:.1f}' y='{y + 31}' font-size='21' font-weight='600' "
+             f"text-anchor='middle' fill='#1B2A4A'>maths</text></g>")
+    yb = top + len(rows) * (rh + gap) - gap
+    g.append(f"<line x1='{X(33.3):.1f}' y1='{top - 8}' x2='{X(33.3):.1f}' y2='{yb + 6}' stroke='#C9A227' stroke-width='4'/>"
+             f"<line x1='{X(25):.1f}' y1='{top - 8}' x2='{X(25):.1f}' y2='{yb + 6}' stroke='#FFFFFF' stroke-width='2.5' stroke-dasharray='8 7'/>"
+             f"<text x='{X(33.3) + 8:.1f}' y='{yb + 26}' font-size='21' font-weight='600' fill='#C9A227'>33.3 ms frame</text>"
+             f"<text x='{X(25) - 8:.1f}' y='{yb + 26}' font-size='21' text-anchor='end' fill='#FFFFFF'>25 ms target</text>")
     return "".join(g) + "</svg>"
 
 
-def _svg_profiles():
-    """Scene 9: size vs latency of the three report points."""
-    W, H, l, r, t, b = 760, 540, 80, 30, 40, 70
-    xmax, ymax = 30.0, 130.0
-    X = lambda v: l + (W - l - r) * v / xmax  # noqa: E731
-    Y = lambda v: t + (H - t - b) * (1 - v / ymax)  # noqa: E731
-    rp = RP
-    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='size against latency, report numbers'>"]
-    for v in (0, 40, 80, 120):
-        g.append(f"<line x1='{l}' y1='{Y(v):.1f}' x2='{W - r}' y2='{Y(v):.1f}' stroke='#3A4E78'/>"
-                 f"<text x='{l - 12}' y='{Y(v) + 8:.1f}' font-size='24' text-anchor='end' fill='#C9D3E3'>{v}</text>")
-    for v in (0, 10, 20, 30):
-        g.append(f"<text x='{X(v):.1f}' y='{H - b + 32}' font-size='24' text-anchor='middle' fill='#C9D3E3'>{v}</text>")
-    g.append(f"<text x='{W - r}' y='{H - 6}' font-size='22' text-anchor='end' fill='#C9D3E3'>model size on the phone (MB)</text>"
-             f"<text x='0' y='24' font-size='22' fill='#C9D3E3'>ms per frame (report)</text>")
-    g.append(f"<line x1='{l}' y1='{Y(33.3):.1f}' x2='{W - r}' y2='{Y(33.3):.1f}' stroke='#C9A227' stroke-width='4'/>"
-             f"<text x='{l + 8}' y='{Y(33.3) - 10:.1f}' font-size='22' font-weight='600' fill='#C9A227'>33.3 ms</text>"
-             f"<line x1='{l}' y1='{Y(25):.1f}' x2='{W - r}' y2='{Y(25):.1f}' stroke='#FFFFFF' stroke-width='2' stroke-dasharray='10 8'/>"
-             f"<text x='{l + 8}' y='{Y(25) + 26:.1f}' font-size='22' fill='#FFFFFF'>25 ms target</text>")
-    pts = [(float(rp["qnn_mb"]), float(rp["lat_qnn"]), "#D9731A", "speed profile: QNN fp16",
-            f"{rp['lat_qnn']} ms, {rp['qnn_mb']} MB, cos {rp['qnn_cos']}", "end", -16),
-           (float(rp["mixed_mb"]), float(rp["mixed_ms"]), "none", "memory profile: mixed INT16/INT8",
-            f"{rp['mixed_ms']} ms, {rp['mixed_mb']} MB, cos {rp['mixed_cos']}", "start", 18),
-           (float(rp["fp32_cumsum_mb"]), float(rp["lat_cumsum_snpe"]), "#C9D3E3", "for context: FP32 cumsum on SNPE",
-            f"{rp['lat_cumsum_snpe']} ms, {rp['fp32_cumsum_mb']} MB", "end", -16)]
-    for k, (x, y, fill, lab, sub, anchor, dx) in enumerate(pts):
-        stroke = "#D9731A" if fill == "none" else fill
-        ty = Y(y) + 58 if k == 0 else Y(y) - 8  # the speed point sits on the reference lines: label it below them
-        g.append(f"<circle cx='{X(x):.1f}' cy='{Y(y):.1f}' r='13' fill='{fill}' stroke='{stroke}' stroke-width='4'/>"
-                 f"<text x='{X(x) + dx:.1f}' y='{ty:.1f}' font-size='24' font-weight='600' text-anchor='{anchor}' fill='#FFFFFF'>{lab}</text>"
-                 f"<text x='{X(x) + dx:.1f}' y='{ty + 30:.1f}' font-size='22' text-anchor='{anchor}' fill='#C9D3E3'>{sub}</text>")
+def _svg_journey():
+    """Scene 8 step 3: report latencies 521.0 -> 64.5 -> 26.7 ms on a log axis, with the 25 ms target and the 33.3 ms line."""
+    W, H, l, r, y = 1680, 200, 40, 60, 118
+    lo, hi = math.log10(10), math.log10(700)
+    X = lambda v: l + (W - l - r) * (math.log10(v) - lo) / (hi - lo)  # noqa: E731
+    pts = [(float(RP["lat_unrolled"]), RP["lat_unrolled"], f"original graph, {RP['ops_unrolled']} ops"),
+           (float(RP["lat_cumsum_snpe"]), RP["lat_cumsum_snpe"], f"cumsum rewrite, {RP['ops_cumsum']} ops, bit-exact"),
+           (float(RP["lat_qnn"]), RP["lat_qnn"], "one QNN binary")]
+    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='latency journey, report numbers, log scale'>",
+         f"<text x='0' y='22' font-size='23' fill='#C9D3E3'>The journey: ms per frame on the phone (report; log scale)</text>",
+         f"<line x1='{l}' y1='{y}' x2='{W - r}' y2='{y}' stroke='#3A4E78' stroke-width='6' stroke-linecap='round'/>"]
+    for v in (10, 100):
+        g.append(f"<line x1='{X(v):.1f}' y1='{y - 10}' x2='{X(v):.1f}' y2='{y + 10}' stroke='#5B6F96' stroke-width='2'/>"
+                 f"<text x='{X(v):.1f}' y='{y + 72}' font-size='20' text-anchor='middle' fill='#8C9BB8'>{v} ms</text>")
+    g.append(f"<line x1='{X(25):.1f}' y1='{y - 18}' x2='{X(25):.1f}' y2='{y + 30}' stroke='#FFFFFF' stroke-width='2.5' stroke-dasharray='7 6'/>"
+             f"<text x='{X(25) - 8:.1f}' y='{y + 52}' font-size='21' text-anchor='end' fill='#FFFFFF'>25 ms target</text>"
+             f"<line x1='{X(33.3):.1f}' y1='{y - 18}' x2='{X(33.3):.1f}' y2='{y + 30}' stroke='#C9A227' stroke-width='4'/>"
+             f"<text x='{X(33.3) + 8:.1f}' y='{y + 52}' font-size='21' font-weight='600' fill='#C9A227'>33.3 ms frame</text>")
+    for (a, _, _), (b, _, _) in zip(pts, pts[1:]):
+        g.append(f"<line x1='{X(a) - 22:.1f}' y1='{y}' x2='{X(b) + 30:.1f}' y2='{y}' stroke='#D9731A' stroke-width='6'/>"
+                 f"<path d='M{X(b) + 18:.1f},{y - 12} L{X(b) + 34:.1f},{y} L{X(b) + 18:.1f},{y + 12}' fill='none' stroke='#D9731A' "
+                 f"stroke-width='5' transform='rotate(180 {X(b) + 26:.1f} {y})'/>")
+    for k, (v, s, lab) in enumerate(pts):
+        anchor = "start" if k == 2 else "middle"
+        tx = X(v) - 14 if k == 2 else X(v)
+        g.append(f"<circle cx='{X(v):.1f}' cy='{y}' r='14' fill='{'#D9731A' if k == 2 else '#1B2A4A'}' stroke='#D9731A' stroke-width='5'/>"
+                 f"<text x='{tx:.1f}' y='{y - 52}' font-size='34' font-weight='600' text-anchor='{anchor}' fill='#FFFFFF'>{s} ms</text>"
+                 f"<text x='{tx:.1f}' y='{y - 26}' font-size='21' text-anchor='{anchor}' fill='#C9D3E3'>{lab}</text>")
+    return "".join(g) + "</svg>"
+
+
+def _train(n=24):
+    return "".join("<span><i class='d'></i><i class='c'></i></span>" for _ in range(n))
+
+
+ICON = "fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'"
+GOLD = "fill='none' stroke='#C9A227' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'"
+
+
+def _icons():
+    """Scene 10 icons, inline SVG strokes (no icon font)."""
+    v = "viewBox='0 0 112 112' aria-hidden='true'"
+    return {
+        "private": f"<svg {v}><rect x='30' y='8' width='52' height='96' rx='10' {ICON}/><rect x='42' y='54' width='28' height='22' rx='3' {GOLD}/>"
+                   f"<path d='M47 54 v-8 a9 9 0 0 1 18 0 v8' {GOLD}/><line x1='50' y1='94' x2='62' y2='94' {ICON}/></svg>",
+        "offline": f"<svg {v}><path d='M22 86 v-10 M40 86 v-24 M58 86 v-38 M76 86 v-54' {ICON}/><line x1='16' y1='22' x2='96' y2='98' {GOLD}/></svg>",
+        "realtime": f"<svg {v}><circle cx='56' cy='62' r='38' {ICON}/><line x1='46' y1='12' x2='66' y2='12' {ICON}/><line x1='56' y1='12' x2='56' y2='24' {ICON}/>"
+                    f"<path d='M56 62 L56 36' {GOLD}/><path d='M56 62 L76 74' {GOLD}/></svg>",
+        "small": f"<svg {v}><rect x='14' y='22' width='84' height='68' rx='8' {ICON}/><rect x='40' y='42' width='32' height='28' rx='4' {GOLD}/>"
+                 f"<path d='M26 34 l10 10 M86 34 l-10 10 M26 78 l10 -10 M86 78 l-10 -10' {GOLD}/></svg>",
+        "camera": f"<svg {v}><path d='M14 38 h22 l8 -12 h24 l8 12 h22 v52 h-84 z' {ICON}/><circle cx='56' cy='63' r='17' {GOLD}/></svg>",
+        "access": f"<svg {v}><path d='M8 56 Q56 10 104 56 Q56 102 8 56 z' {ICON}/><circle cx='56' cy='56' r='14' {GOLD}/></svg>",
+        "field": f"<svg {v}><path d='M56 100 V54' {ICON}/><path d='M56 60 C24 58 16 34 22 14 C50 16 60 34 56 60 z' {GOLD}/>"
+                 f"<path d='M56 74 C80 72 90 56 88 40 C68 40 56 54 56 74 z' {ICON}/></svg>",
+        "synth": f"<svg {v}><rect x='10' y='22' width='92' height='68' rx='6' {ICON}/><path d='M10 36 h92 M10 76 h92' {ICON}/>"
+                 f"<path d='M46 50 a10 10 0 1 1 14 9 c-4 2 -4 4 -4 7' {GOLD}/><circle cx='56' cy='71' r='1.5' {GOLD}/></svg>",
+    }
+
+
+def _svg_next():
+    """Scene 11: the trajectory-head idea, no numbers: feature maps over time, a prediction, and the error that flags odd motion."""
+    W, H = 600, 300
+    cell = lambda x, y, c: f"<rect x='{x}' y='{y}' width='120' height='120' rx='6' fill='#24365E' stroke='{c}' stroke-width='4'/>"  # noqa: E731
+    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='illustration of the trajectory head idea'>",
+         cell(10, 40, "#5B6F96"), cell(170, 40, "#5B6F96"), cell(400, 40, "#C9A227"),
+         "<path d='M52 100 C70 80 90 88 104 70' fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round'/>",
+         "<path d='M212 96 C230 76 250 84 264 64' fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round'/>",
+         "<path d='M442 92 C460 72 480 80 494 60' fill='none' stroke='#C9A227' stroke-width='5' stroke-linecap='round' stroke-dasharray='9 8'/>",
+         "<path d='M300 100 h80' stroke='#C9A227' stroke-width='5'/><path d='M370 88 l14 12 l-14 12' fill='none' stroke='#C9A227' stroke-width='5'/>",
+         "<text x='70' y='196' font-size='24' text-anchor='middle' fill='#C9D3E3'>before</text>",
+         "<text x='230' y='196' font-size='24' text-anchor='middle' fill='#C9D3E3'>now</text>",
+         "<text x='460' y='196' font-size='24' font-weight='600' text-anchor='middle' fill='#C9A227'>predicted next</text>",
+         "<text x='300' y='262' font-size='24' text-anchor='middle' fill='#FFFFFF'>far from what happens: motion that breaks physics</text>",
+         "<text x='300' y='292' font-size='20' text-anchor='middle' fill='#C9D3E3'>Illustration of the idea; not built yet.</text>"]
     return "".join(g) + "</svg>"
 
 
 def bodies(hy):
     """Scene bodies keyed by scene id. hy = deck_page._hy (keeps hyphenated words whole in display text)."""
     rp = RP
+    ic = _icons()
     return {
-        "s2": f"""<h2>A linear-cost vision model that standard quantization breaks</h2>
-<div class='row2'><div>{_svg_curves()}<p class='illu'><b>Illustration</b>, not measured: cost relative to the 196 patches of this model.</p></div>
+        "s2": f"""<h2>Why {hy('Vision-RWKV')}: patches mixed in linear time</h2>
+<div class='row2'><div class='wk'>
+<div class='wkbar'><button id='wkA' class='btn' aria-pressed='false'>Attention (ViT)</button><button id='wkW' class='btn on' aria-pressed='true'>{hy('Bi-WKV')} (RWKV)</button>
+<span class='hint'>Click a patch to make it the query</span></div>
+<svg id='wksv' viewBox='0 0 1060 330' role='img' aria-label='illustration: how the query patch weighs the other patches'></svg>
+<p id='wkcap' class='wkcap'></p>
+<div id='wkdec' class='sl'><span>Decay w</span><input id='wkw' class='rng' type='range' min='0' max='80' step='1' value='35' aria-label='decay w'><b id='wkwv'>0.35</b></div>
+<div class='sl'><span>Image side</span><input id='wkres' class='rng' type='range' min='224' max='1024' step='32' value='224' aria-label='image side in pixels'><b id='wkrv'>224 px</b></div>
+<div class='cnt'><div><span>Patches N</span><b id='wkN'>196</b></div><div class='att'><span>Attention pairs, N²</span><b id='wkP'>38,416</b></div>
+<div class='wk'><span>Bi-WKV steps, 2N</span><b id='wkS'>392</b></div></div>
+<p class='illu'><b>Illustration.</b> The attention weights are made up; the {hy('Bi-WKV')} weights follow the decay formula. Patches are 16 × 16 pixels.</p>
+</div>
 <ul class='why'>
-<li><b>Vision-RWKV scans the patches once</b><span>A linear recurrence passes a running summary from patch to patch: cost grows with N, not N².</span></li>
-<li><b>A phone NPU is fastest on integers</b><span>INT8 and INT16 arithmetic, instead of 32-bit floats.</span></li>
-<li><b>RWKV breaks under naive {hy('post-training')} quantization</b><span>The recurrent state amplifies rounding error; RWKVQuant reports the same for the RWKV family.</span></li>
-</ul></div>
-<div class='tg'>
-<div data-step='1'><div class='k'>Accuracy</div><div class='mid'>≥ {rp['target_cos']}</div><div class='sub'>cosine of the NPU features against FP32</div></div>
-<div data-step='2'><div class='k'>Size</div><div class='mid'>{rp['target_size']}</div><div class='sub'>smaller than the {rp['fp32_mb']} MB FP32 model (report)</div></div>
-<div data-step='3'><div class='k'>Speed</div><div class='mid'>≤ {rp['target_ms']}<span class='u'>ms</span></div><div class='sub'>per frame on the NPU; 30 fps allows 33.3</div></div>
-</div>""",
+<li><b>Linear cost</b><span>Running sums pass a summary from patch to patch: the work grows with N, not N².</span></li>
+<li><b>A phone NPU wants integers</b><span>INT8 and INT16 arithmetic, not 32-bit floats.</span></li>
+<li><b>But naive quantization breaks RWKV</b><span>The recurrent state amplifies rounding error; RWKVQuant reports the same for the RWKV family.</span></li>
+</ul></div>""",
         "s3": f"""<h2>From pixels to a label in six steps, on frame 0 of this run</h2>
 <div class='six'>
 <div class='stg'><div class='vis'><img class='f0img' alt='frame 0'></div><div class='n'>1</div><div class='t'>One frame</div>
@@ -395,8 +547,7 @@ def bodies(hy):
 <div class='stg'><div class='vis'><div id='s3top' class='t3s' style='padding-top:16px'></div></div><div class='n'>6</div><div class='t'>Average, then 1,000 classes</div>
 <div class='d'>Average pool over the 196 patches, then the linear head. Top 3 shown.</div></div>
 </div>
-<div class='band' data-step='1'><div class='lp'>Laptop: decode and crop</div><div class='np'>Steps 2 to 5: the compiled model on the phone NPU (and in FP32 on the laptop, as the reference)</div>
-<div class='lp'>Step 6: on the laptop, for both outputs</div></div>""",
+{_svg_braces()}""",
         "s7": f"""<h2>Precision decided accuracy: INT8 collapses the scan, INT16 activations fix it</h2>
 <div class='row7'><div>
 <div class='eq'>a<sub>t</sub> = e<sup>−w</sup> · a<sub>t−1</sub> + e<sup>k<sub>t</sub></sup> · v<sub>t</sub></div>
@@ -411,49 +562,63 @@ and grown along the whole scan. Decay factors e<sup>−w</sup> are small and e<s
 <div class='mid'>{rp['mixed_cos']}</div><div class='sub'>cosine; {rp['mixed_mb']} MB, {rp['mem_cut']} smaller than {rp['fp32_mb']} MB FP32</div>
 <p class='rlab' style='margin-top:30px'>All three: report numbers, device outputs ({rp['src_report']}).</p>
 </div></div>""",
-        "s8": f"""<h2>One rewrite and one dispatch took {rp['lat_unrolled']} ms to {rp['lat_qnn']} ms, a near miss of 25 ms</h2>
-<div class='row8'><div>
-<p class='k'>Ops in the graph (report)</p>
-<div class='ob'><span>original</span><span><i style='width:100%'></i></span></div>
-<div class='ob'><span>cumsum rewrite</span><span><i style='width:{100 * 2288 / 23007:.2f}%'></i></span></div>
-<p class='cap'>{rp['ops_unrolled']} ops became {rp['ops_cumsum']}, bit-exact; {rp['lat_unrolled']} to {rp['lat_cumsum_snpe']} ms ({rp['cumsum_speedup']}×, report).</p>
-<p class='k' style='margin-top:26px'>SNPE dispatches the {rp['ops_cumsum']} ops one at a time</p>
-<div id='s8train' class='trainbox'><div class='train'></div><div class='one'>one QNN context binary: one NPU job</div></div>
-<p class='cap'>One box per op. About {rp['dispatch_us']} µs each: about {rp['dispatch_ms']} of the {rp['lat_cumsum_snpe']} ms (report).</p>
-</div>
-<div data-step='2'>{_svg_journey()}
-<p class='cap' style='font-size:26px;color:#F0A060'>{rp['lat_qnn']} ms is a near miss: {rp['over']} over the 25 ms target (report).</p></div></div>
-<span data-step='1' style='display:none'></span>""",
-        "s9": f"""<h2>Accuracy passed, memory beat its target, latency is a near miss</h2>
-<div class='row9'><div><table>
-<tr><th>Gate</th><th>Target</th><th>Result (report)</th><th></th></tr>
-<tr><td>Accuracy</td><td>cosine ≥ {rp['target_cos']}</td><td>{rp['mixed_cos']}<span class='sub'>mixed INT16/INT8; QNN fp16 {rp['qnn_cos']}</span></td><td><span class='pill ok'>pass</span></td></tr>
-<tr><td>Memory</td><td>{rp['target_size']} smaller</td><td>{rp['mem_cut']} smaller<span class='sub'>{rp['mixed_mb']} MB vs {rp['fp32_mb']} MB</span></td><td><span class='pill ok'>exceeded</span></td></tr>
-<tr><td>Latency</td><td>≤ {rp['target_ms']} ms</td><td>{rp['lat_qnn']} ms<span class='sub'>{rp['over']} over the target</span></td><td><span class='pill near'>near miss</span></td></tr>
+        "s8": f"""<h2>Latency: dispatch, not compute</h2>
+<div class='g8'>
+<div>{_svg_ms()}</div>
+<div><p class='say'><b>Quantized, still slow</b>Naive INT8 ran {rp['int8_ms']} ms against {rp['lat_cumsum_snpe']} ms for FP32: four times fewer bits
+saved at most {rp['int8_saved']}. The mixed INT16/INT8 model was even slower (report).</p>
+<p class='say' data-step='1'><b>The diagnosis: dispatch-bound</b>SNPE launches the {rp['ops_cumsum']} ops one at a time, about {rp['dispatch_us']} µs each:
+about {rp['dispatch_ms']} of the {rp['lat_cumsum_snpe']} ms is launching, not maths (report).
+<i class='an'>Like a checkout where each item takes a second to scan and three to hand over.</i></p></div>
+<div data-step='1'>
+<div class='trn'><div class='tl8'>SNPE: one launch per op</div><div class='tr8'>{_train()}</div></div>
+<div class='trn' data-step='2'><div class='tl8'>QNN binary: one NPU job</div><div id='s8q' class='tr8'>{_train()}</div></div>
+<p class='cap8'><b class='illu'>Illustration</b>: 24 of the {rp['ops_cumsum']} ops, to scale with the report averages. Hatched: launch; orange: maths.</p></div>
+<div data-step='2'><p class='say'><b>The fix: one NPU job</b>A QNN context binary compiled ahead of time for the SM8845 NPU runs the whole graph
+as one job: {rp['lat_qnn']} ms, outputs byte-identical to SNPE FP32 on {rp['same_class']} frames (report).</p></div>
+<div class='jr' data-step='3'>{_svg_journey()}
+<p class='say' style='color:#F0A060;font-size:28px;font-weight:600;margin:0'>A near miss: {rp['lat_qnn']} ms is {rp['over']} over the 25 ms target, inside the 33.3 ms frame (report).</p></div>
+</div>""",
+        "s9": f"""<h2>Results: accuracy passed, memory beat its target, latency is a near miss</h2>
+<table>
+<tr><th>Gate</th><th>Target</th><th class='spd'><b>Speed profile</b>QNN context binary, fp16</th><th><b>Memory profile</b>mixed INT16/INT8</th><th>Result</th></tr>
+<tr><td>Accuracy<span>feature cosine vs FP32</span></td><td>≥ {rp['target_cos']}</td><td class='v'>{rp['qnn_cos']}</td><td class='v'>{rp['mixed_cos']}</td>
+<td><span class='pill ok'>pass</span></td></tr>
+<tr><td>Memory<span>model on the phone</span></td><td>{rp['target_size']} smaller<span>than {rp['fp32_mb']} MB FP32</span></td><td class='v'>{rp['qnn_mb']} MB</td>
+<td class='v'>{rp['mixed_mb']} MB<span>{rp['mem_cut']} smaller</span></td><td><span class='pill ok'>exceeded</span></td></tr>
+<tr><td>Latency<span>ms per frame</span></td><td>≤ {rp['target_ms']} ms</td><td class='v'>{rp['lat_qnn']} ms<span>{rp['over']} over the target</span></td>
+<td class='v'>{rp['mixed_ms']} ms</td><td><span class='pill near'>near miss</span></td></tr>
 </table>
-<p class='top1'>Top-1 on the phone: <b>{rp['top1']}</b> ImageNet frames correct, the same class as the laptop on <b>{rp['same_class']}</b> (report, 50-frame benchmark).</p></div>
-<div data-step='1'>{_svg_profiles()}</div></div>""",
-        "s10": f"""<h2>What these numbers do not say</h2>
-<div class='row10'><ul class='notes'>
-<li><b>The laptop CPU is faster on this small model</b><span id='s10lap'></span> <span>The laptop is the accuracy reference, not a race.</span></li>
-<li><b>On a heavy model the NPU wins</b><span>Real-ESRGAN x4 ({rp['esrgan_gmac']} per frame): {rp['esrgan_npu']} on the NPU vs {rp['esrgan_cpu']} on the
-laptop CPU, about 4× ({rp['src_esrgan']}, report).</span></li>
-<li><b>Power was not measured</b><span>No energy claim is made.</span></li>
-<li><b>Frames go over USB as one batch</b><span>Not a camera stream: a camera app would feed the NPU directly, without push and pull.</span></li>
-</ul>
-<div><p class='k' style='font-size:28px;color:var(--steel)'>Where this run's time went</p><div id='s10time'></div></div></div>""",
-        "s11": f"""<h2>Semester 2: get under 25 ms, then put a physics head on these features</h2>
-<div class='line'>
-<div class='node' data-step='1'><div class='dot'></div><div class='n'>1</div><div class='t'>Fuse the Q-shift ops</div>
-<div class='d'>{rp['qshift_ops'].capitalize()} Slice and Transpose ops remain (report). Target: under 25 ms.</div></div>
-<div class='node' data-step='2'><div class='dot'></div><div class='n'>2</div><div class='t'>A fused WKV op</div>
-<div class='d'>One custom NPU op for the scan, if fusion alone is not enough.</div></div>
-<div class='node' data-step='3'><div class='dot'></div><div class='n'>3</div><div class='t'>A newer QAIRT</div>
-<div class='d'>Native 16-bit runtime support, so the memory profile need not be slow.</div></div>
-<div class='node' data-step='4'><div class='dot'></div><div class='n'>4</div><div class='t'>A trajectory head</div>
-<div class='d'>A HOFAR-style head with second-order supervision, reading these 192 × 14 × 14 features.</div></div>
+<p class='rlab rl'>Report numbers ({rp['src_report']}). Accuracy holds on both profiles; memory is met by the memory profile, latency judged on the speed profile.</p>
+<div class='low'>
+<div class='run9'><div class='k'>This run, on the phone (<span data-v='clip'></span>)</div><div class='three'>
+<div><span id='k9a' class='pill'></span><div id='r9a' class='mid fit'></div><div class='sub'>frames with the same top-1 class</div></div>
+<div><span id='k9c' class='pill'></span><div id='r9c' class='mid fit'></div><div class='sub'>worst-frame feature cosine</div></div>
+<div><span id='k9r' class='pill'></span><div id='r9r' class='mid fit'></div><div id='r9rsub' class='sub'></div></div></div></div>
+<div class='top9'><div class='k'>Top-1, 50-frame benchmark (report)</div>
+<p><b>{rp['top1']}</b> ImageNet frames correct on the phone, the same class as the laptop on <b>{rp['same_class']}</b>.</p></div>
+</div>""",
+        "s10": f"""<h2>Impact: what this could enable</h2>
+<div class='props'>
+<div class='prop'>{ic['private']}<b>Private</b><span>Frames never leave the phone.</span></div>
+<div class='prop'>{ic['offline']}<b>Offline</b><span>Works with no network at all.</span></div>
+<div class='prop'>{ic['realtime']}<b>Real-time</b><span>Inside a 30 fps frame budget.</span></div>
+<div class='prop'>{ic['small']}<b>Small</b><span>A {rp['mixed_mb']} MB memory profile (report), for lower-end phones.</span></div>
 </div>
-<p class='sm now' style='font-size:28px'>Planned work: nothing on this scene is measured yet. Today: {rp['lat_qnn']} ms per frame (report) against the 25 ms target.</p>""",
+<div class='apps'><h3>Possible uses</h3>
+<div class='app'>{ic['camera']}<div>Video understanding in camera apps<span>labels and features computed on the device</span></div></div>
+<div class='app'>{ic['access']}<div>Accessibility<span>describing scenes for people with low vision</span></div></div>
+<div class='app'>{ic['field']}<div>Wildlife and field monitoring<span>where there is no connectivity</span></div></div>
+<div class='app ours'>{ic['synth']}<div>Is this video synthetic?<span>checked on the phone from these feature maps: our next-semester direction</span></div></div>
+</div>
+<p class='notyet'>None of these applications is built yet. <span>What we measured is the backbone running on the phone.</span></p>""",
+        "s11": f"""<h1 class='thx'>Thank you</h1>
+<div class='nx'><div>{_svg_next()}</div>
+<div><h3>Next semester</h3>
+<p>A {hy('HOFAR-style')} trajectory head on these feature maps: it predicts how the features move over time, and a large prediction error
+flags motion that breaks physics.</p>
+<p class='lat'>Latency: fuse the remaining {hy('Q-shift')} ops to get under the latency target.</p></div></div>
+<div class='team'><div><b>Lakshit Tanwar and Aditya Pradhan</b><br>Code: github.com/MagnumSolis/rwkv-edge</div><div class='q'>Questions?</div></div>""",
         "sA1": """<h2>Every number of this run</h2><div id='a1kv' class='kv'></div>""",
         "sA3": """<h2>Every frame of this run: click one to open it in the player</h2><div id='a3strip' class='strip'></div>""",
     }

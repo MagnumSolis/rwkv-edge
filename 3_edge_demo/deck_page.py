@@ -20,9 +20,10 @@ Design rules (VIDEO_DEMO_DESIGN.md Part B and the P1/P2 briefs):
 - Served by deck_server.py (http): scene P lists the clips and starts live runs, following the
   server's stage events. Opened as a file: scene P says how to start the server; the rest works.
 - Report numbers come from video_page.REPORT, always labelled as report numbers.
-- Keys: right / space / PageDown next step or scene; left / PageUp back; Home first; 1-9 jump;
-  p presenter overlay; b blank; r replay; f full screen; L load a saved run (served only).
-  Scene 5: k play / pause, ',' '.' step.
+- Keys: right / space / PageDown next step or scene; left / PageUp back; Home first; 1-9 jump (1 then 0 or
+  1 within 0.7 s: scenes 10, 11); p presenter overlay; b blank; r replay; f full screen; L load a saved run
+  (served only). Scene 5: k play / pause, ',' '.' step. Buttons and sliders inside a scene (scenes 2 and 5)
+  never move the slides.
 No external src / href, no CDN, no web fonts (Bahnschrift ships with Windows).
 """
 import json
@@ -38,9 +39,8 @@ CLIPS_JSON = Path("/mnt/c/rwkv-demo-clips/clips.json")
 SCENES = [
     ("s1", "Title", "Introduce the team. Teach the colour code once: blue is the laptop running the full-precision "
      "model, orange is the phone NPU under test. The gold line is the 33.3 ms one 30 fps frame allows; it returns on every result."),
-    ("s2", "Problem and targets", "Vision-RWKV: cost grows linearly with the number of patches, not with its square. "
-     "NPUs want integers; RWKV breaks under standard post-training quantization (RWKVQuant). Targets: cosine >= 0.98, about 75% smaller, <= 25 ms."),
-    ("s3", "What the model does", "Six stages. Steps 2 to 5 run on the NPU; step 6, the classifier, runs on the laptop for both outputs."),
+    ("s2", "Why Vision-RWKV", "Attention vs Bi-WKV, interactive illustration; three reasons."),
+    ("s3", "Pipeline", "Six stages. Steps 2 to 5 run on the NPU; step 6, the classifier, runs on the laptop for both outputs."),
     ("sP", "Pick a video", "Click a clip. A live run takes about 16 to 20 s from this laptop; talk through the stages as they fill. "
      "On an error, press L or pick a saved run from the list."),
     ("s4", "Run replay", "The adb sequence of this run, one row per call, with its time. One qnn-net-run call for all frames; "
@@ -50,11 +50,10 @@ SCENES = [
     ("s6", "Verdict", "Three numbers first, then press right for the per-frame bars. Frame 0 is the warm-up and is excluded. "
      "If the runtime timer was unavailable, say so: wall-clock time includes model load and output writes, so it is not graded."),
     ("s7", "Precision", "WKV recurrence; why INT8 collapses; INT16 activations + INT8 weights. Report numbers."),
-    ("s8", "Speed", "Cumsum rewrite 23,007 to 2,288 ops, bit-exact; SNPE per-op dispatch about 21 us x 2,288; one QNN binary. Report numbers."),
-    ("s9", "Results and profiles", "Gates: accuracy pass, memory exceeded, latency near miss (about 7% over 25 ms). Speed and memory profiles."),
-    ("s10", "Honest notes", "Laptop faster on this small model; ESRGAN x4 about 4x faster on the NPU; no power measured; batch, not camera."),
-    ("s11", "Semester 2", "Q-shift fusion (about 900 ops) toward < 25 ms; fused WKV op; newer QAIRT 16-bit; trajectory head on these features."),
-    ("s12", "Thank you", "Recap the three run numbers and the report journey, then take questions. Appendix scenes follow."),
+    ("s8", "Latency: dispatch, not compute", "Quantized still slow; dispatch-bound; one QNN binary; the journey. Report numbers."),
+    ("s9", "Results", "Gates and the two profiles in one table, this run's three numbers, top-1."),
+    ("s10", "Impact", "Possibilities, not results: private, offline, real-time, small; possible uses."),
+    ("s11", "Thank you and next semester", "Thank you; the trajectory head; Q-shift fusion; questions."),
     ("sA1", "All measurements", "Every number of this run, for questions."),
     ("sA2", "Method", "How each number was made, with sources, and the video credits. Examiners ask how it was timed."),
     ("sA3", "Filmstrip", "Every frame of this run."),
@@ -162,35 +161,62 @@ border:2px solid var(--gold);border-radius:var(--r);padding:24px;z-index:8}
 .tot .k{font-size:28px;color:var(--steel)}
 .tot .k2{font-size:24px;color:var(--steel)}
 /* scene 5 */
+#s5{padding-top:76px}
 #s5.on{display:flex;flex-direction:column}
-#s5 h2{margin-bottom:34px}
-#s5 .cols{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:460px 1fr 460px;grid-template-rows:100%;gap:40px}
-#s5 .chan{overflow:hidden}
-#s5 .chan h3{font-size:28px;font-weight:600;margin:0 0 6px}
-#s5 .lapcol h3{color:var(--lapt)}#s5 .phocol h3{color:var(--phot)}
-#s5 .lab{font-size:56px;line-height:1.1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75;margin-bottom:14px}
-.t3 div{display:grid;grid-template-columns:1fr 110px;font-size:26px;margin-top:6px;color:var(--steel)}
+#s5 h2{margin-bottom:22px}
+#s5 .pl{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:560px 1fr;gap:48px}
+#s5 .pleft,#s5 .pright{min-width:0;overflow:hidden}
+#w5screen{position:relative;width:560px;height:560px;border-radius:var(--r);overflow:hidden;background:#000}
+#w5screen .sq{position:relative;width:100%;height:100%}
+#w5screen img{width:100%;height:100%;display:block}
+#w5screen:fullscreen .sq{width:100vh;height:100vh;margin:0 auto}
+.ovl{position:absolute;inset:0;display:none;pointer-events:none}
+.ovl.on{display:grid}
+.hmo{grid-template-columns:repeat(14,1fr);opacity:.62}
+.gridl{background-image:linear-gradient(rgba(255,255,255,.6) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px);
+background-size:calc(100%/14) calc(100%/14)}
+.ovl.gridl.on{display:block}
+#s5 .fcount,#s5 .wtag{position:absolute;top:12px;font-size:24px;background:rgba(27,42,74,.88);padding:2px 12px;border-radius:var(--r)}
+#s5 .fcount{left:12px}#s5 .wtag{right:12px;display:none}
+#s5 .tog{display:flex;gap:12px;margin-top:14px}
+#s5 .tog .btn{font-size:22px;padding:7px 12px;flex:1 1 0}
+#s5 .ctl{display:grid;grid-template-columns:130px 1fr 58px;gap:18px;align-items:center;margin-top:14px}
+#s5 .ctl .play{border-color:var(--gold);color:#fff;font-weight:600}
+#s5 .ctl .btn{padding:7px 0;text-align:center}
+#s5 .ctl svg{display:block;margin:0 auto}
+#s5 .cards{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+#s5 .card{background:var(--deep);border-radius:var(--r);padding:12px 20px 14px;border-top:6px solid;min-width:0}
+#s5 .lapc{border-top-color:var(--lap)}#s5 .phoc{border-top-color:var(--pho)}
+#s5 .who{font-size:23px;color:var(--steel)}
+#s5 .lapc .who{color:var(--lapt)}#s5 .phoc .who{color:var(--phot)}
+#s5 .lab{font-size:48px;line-height:1.1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75;margin-bottom:4px}
+.t3 div{display:grid;grid-template-columns:1fr 100px;font-size:23px;margin-top:4px;color:var(--steel)}
 .t3 div span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.t3 .tr{grid-column:1/3;height:8px;background:var(--deep);border-radius:2px;margin-top:3px}
+.t3 .tr{grid-column:1/3;height:7px;background:var(--navy);border-radius:2px;margin-top:2px}
 .t3 .tr b{display:block;height:100%;border-radius:2px}
-.lapcol .t3 .tr b{background:var(--lap)}.phocol .t3 .tr b{background:var(--pho)}
-.hm{display:grid;grid-template-columns:repeat(14,20px);grid-auto-rows:20px;width:280px;border:4px solid;border-radius:var(--r);overflow:hidden;margin-top:22px}
-.lapcol .hm{border-color:var(--lap)}.phocol .hm{border-color:var(--pho)}
-.hmcap{font-size:24px;color:var(--steel);margin-top:8px}
-#s5 .mid5{display:flex;flex-direction:column;align-items:center;overflow:hidden}
-#s5 .screen{position:relative;width:440px;height:440px;flex:none;border-radius:var(--r);overflow:hidden;background:var(--deep)}
-#s5 .screen img{width:100%;height:100%;display:block}
-#s5 .wtag{position:absolute;left:12px;top:12px;font-size:24px;background:rgba(27,42,74,.85);padding:2px 12px;border-radius:var(--r);display:none}
-#s5 .row{display:flex;justify-content:space-between;align-items:center;width:480px;margin-top:14px;font-size:24px}
-#s5 .stats{display:grid;grid-template-columns:1fr 1fr;gap:20px;width:480px;margin-top:12px}
+.lapc .t3 .tr b{background:var(--lap)}.phoc .t3 .tr b{background:var(--pho)}
+#w5match{display:flex;align-items:center;gap:14px;margin-top:14px;font-size:28px;font-weight:600;padding:8px 18px;border-radius:var(--r);
+background:rgba(26,127,55,.28);border-left:8px solid var(--ok)}
+#w5match.no{background:rgba(201,60,60,.3);border-left-color:var(--bad)}
+#s5 .stats{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:12px}
+#s5 .stats>div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--rule);padding-bottom:4px}
 #s5 .stats .k{font-size:24px;color:var(--steel)}
-#s5 .stats .v{font-size:44px;line-height:1.05;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75}
-#s5 .stats>div:last-child{text-align:right}
-#s5 .gauge{position:relative;width:480px;height:14px;flex:none;background:var(--deep);border-radius:3px;margin-top:14px}
+#s5 .stats .v{font-size:40px;line-height:1.1;font-weight:600;font-stretch:75%;font-variation-settings:"wdth" 75;white-space:nowrap}
+#s5 .gauge{position:relative;height:14px;background:var(--deep);border-radius:3px;margin-top:16px}
 #s5 .gauge .fill{position:absolute;left:0;top:0;bottom:0;background:var(--pho);border-radius:3px}
 #s5 .gauge .lim{position:absolute;top:-8px;bottom:-8px;width:4px;background:var(--gold)}
-#s5 .gcap{width:480px;display:flex;justify-content:space-between;font-size:24px;color:var(--steel);margin-top:10px;white-space:nowrap}
-#s5 .track{flex:none;height:96px;margin-top:18px;cursor:pointer}
+#s5 .gcap{display:flex;justify-content:space-between;font-size:22px;color:var(--steel);margin-top:6px;white-space:nowrap}
+#s5 .maps{display:grid;grid-template-columns:224px 224px 1fr;gap:22px;margin-top:12px;align-items:start}
+#s5 .maps .cap{font-size:21px;margin-bottom:4px;white-space:nowrap}
+#s5 .lapm .cap{color:var(--lapt)}#s5 .phom .cap{color:var(--phot)}
+.hm{display:grid;grid-template-columns:repeat(14,1fr);grid-auto-rows:1fr;width:224px;height:224px;border:4px solid;border-radius:var(--r);overflow:hidden;box-sizing:border-box}
+.lapm .hm{border-color:var(--lap)}.phom .hm{border-color:var(--pho)}
+#s5 .mexp{padding-top:30px}
+#s5 .scale{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;font-size:21px;color:var(--steel)}
+#s5 .scale i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,#0D1B3E,#2E75B6,#3FB8A0,#F2D24B);border:1px solid var(--rule)}
+#s5 .scale .hi{grid-column:2;text-align:right}
+#s5 .mexp p{font-size:24px;line-height:1.3;color:#fff;margin-top:14px}
+#s5 .track{flex:none;height:96px;margin-top:14px;cursor:pointer}
 body.wall #s5 .gauge .fill{background:var(--steel)}
 /* scene 6 */
 #s6.on{display:flex;flex-direction:column}
@@ -204,12 +230,7 @@ body.wall #s5 .gauge .fill{background:var(--steel)}
 #s6 .chart svg{display:block;width:100%;height:100%}
 #s6 .bar{transform-box:fill-box;transform-origin:50% 100%;transition:transform .3s ease-out}
 #s6 .chart.pre .bar{transform:scaleY(0)}
-/* placeholders, scene 12, appendix A2 */
-.coming{font-size:30px;color:var(--steel);border-left:6px solid var(--rule);padding-left:24px;max-width:1100px}
-#s12 .rec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:60px;margin-top:20px}
-#s12 .rec .sub{font-size:28px;color:var(--steel);margin-top:8px}
-#s12 .rep{margin-top:70px;font-size:30px;color:var(--steel);line-height:1.6}
-#s12 .repo{position:absolute;left:120px;bottom:72px;font-size:30px}
+/* appendix A2 */
 #sA2 .two{display:grid;grid-template-columns:1fr 720px;gap:70px}
 #sA2 ul{margin:0;padding:0 0 0 26px}
 #sA2 .m li{font-size:28px;line-height:1.35;margin-bottom:14px}
@@ -301,10 +322,11 @@ function presenter() {
     '<div class="k">target ' + sc.dataset.secs + ' s; planned by the end of this scene ' + planned(idx) + '</div>' +
     '<div class="k">elapsed ' + Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0') +
     (maxStep(sc) ? ', step ' + step + ' of ' + maxStep(sc) : '') + '<br>next: ' + (nx ? esc(nx.dataset.title) : 'end') +
-    '<br>keys: right/space next, left back, 1-9 jump, b blank, r replay, f full screen, L saved runs' + (sc.id === 's5' ? ', k play, , . step' : '') +
+    '<br>keys: right/space next, left back, 1-9 jump (1 0, 1 1 for 10, 11), b blank, r replay, f full screen, L saved runs' + (sc.id === 's5' ? ', k play, , . step' : '') +
     (window.DECK_FONT_OK ? '' : '<br><b>Bahnschrift not found: layout uses a fallback font</b>') + '</div>';
 }
 setInterval(presenter, 1000);
+let digit = '', digitT = 0;
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key, tg = e.target.tagName, inW = scenes[idx].id === 's5';
@@ -313,7 +335,13 @@ document.addEventListener('keydown', e => {
   else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); prev(); }
   else if (k === 'Home') go(0, 0);
   else if (k === 'End') go(scenes.length - 1, 0);
-  else if (/^[1-9]$/.test(k)) { const j = scenes.findIndex(s => s.id === 's' + k); if (j >= 0) go(j, 0); }
+  else if (/^[0-9]$/.test(k)) {   /* 1-9 jump; a second digit within 0.7 s makes 10, 11 */
+    const now = Date.now(), two = digit && now - digitT < 700 ? digit + k : '';
+    let j = two ? scenes.findIndex(s => s.id === 's' + two) : -1;
+    if (j < 0) j = scenes.findIndex(s => s.id === 's' + k);
+    digit = two && scenes.some(s => s.id === 's' + two) ? '' : k; digitT = now;
+    if (j >= 0) go(j, 0);
+  }
   else if (k === 'p') { $('presenter').classList.toggle('on'); presenter(); }
   else if (k === 'b') $('blank').classList.toggle('on');
   else if (k === 'r') { setSteps(scenes[idx], step); enter(scenes[idx]); }
@@ -367,7 +395,16 @@ function cmap(t) {
     return 'rgb(' + ca.map((c, j) => Math.round(c + u * (cb[j] - c))).join(',') + ')';
   }
 }
-function paint(id, vals, lo, hi) { const c = $(id).children; for (let i = 0; i < 196; i++) c[i].style.background = cmap((vals[i] - lo) / (hi - lo || 1)); }
+/* evidence maps of the player: the old page's scale, navy to blue to teal to gold, one shared scale for both maps */
+const ESTOPS = [[0, [13, 27, 62]], [0.35, [46, 117, 182]], [0.68, [63, 184, 160]], [1, [242, 210, 75]]];
+function cmapE(t) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < ESTOPS.length; i++) if (t <= ESTOPS[i][0]) {
+    const [a, ca] = ESTOPS[i - 1], [b, cb] = ESTOPS[i], u = (t - a) / (b - a);
+    return 'rgb(' + ca.map((c, j) => Math.round(c + u * (cb[j] - c))).join(',') + ')';
+  }
+}
+function paint(id, vals, lo, hi) { const c = $(id).children; for (let i = 0; i < 196; i++) c[i].style.background = cmapE((vals[i] - lo) / (hi - lo || 1)); }
 function segs(labels) { const out = []; let s = 0; for (let i = 1; i <= labels.length; i++) if (i === labels.length || labels[i] !== labels[s]) { out.push([s, i, labels[s]]); s = i; } return out; }
 
 /* ---------- scene 5: player ---------- */
@@ -384,17 +421,25 @@ function show(k) {
   top3('w5t3h', f.t3h); top3('w5t3p', f.t3p);
   const all = f.mh.concat(f.mp).slice().sort((a, b) => a - b);
   const lo = Math.min(0, all[0]), hi = all[Math.floor(0.98 * (all.length - 1))];
-  paint('w5mh', f.mh, lo, hi); paint('w5mp', f.mp, lo, hi);
-  const m = $('w5match'); m.className = 'pill ' + (f.m ? 'ok' : 'bad'); m.textContent = f.m ? 'same class' : 'different class';
-  $('w5fr').textContent = 'frame ' + k + ' of ' + (D.frames.length - 1);
+  paint('w5mh', f.mh, lo, hi); paint('w5mp', f.mp, lo, hi); paint('w5ovl', f.mp, lo, hi);
+  const m = $('w5match'); m.className = f.m ? '' : 'no';
+  m.innerHTML = f.m ? MARK.ok + 'Same top-1 class on phone and laptop' : MARK.no + 'Phone and laptop disagree on this frame';
+  $('w5fr').textContent = 'frame ' + k + ' / ' + (D.frames.length - 1);
   $('w5cos').textContent = f6(f.c);
   $('w5ms').innerHTML = U(f2(f.ms), 'ms');
   $('w5wtag').style.display = f.w ? 'block' : 'none';
-  $('w5fill').style.width = Math.min(100, 100 * f.ms / D.gmax) + '%';
+  const fill = $('w5fill'); fill.style.width = Math.min(100, 100 * f.ms / D.gmax) + '%';
+  fill.style.background = D.latency.method === 'wall' || f.w ? 'var(--steel)' : (f.ms <= D.summary.budget_ms ? 'var(--pho)' : 'var(--bad)');
+  $('w5scrub').value = k;
   const ph = $('w5head'); if (ph) ph.setAttribute('transform', 'translate(' + (D.tx0 + (k + 0.5) * D.tfw) + ',0)');
 }
-function togglePlay() { if (timer) stopPlay(); else timer = setInterval(() => show((cur + 1) % D.frames.length), 1000 / D.run.fps); }
-function stopPlay() { if (timer) { clearInterval(timer); timer = null; } }
+const MARK = {ok: '<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M5 16 l7 7 l13 -15" fill="none" stroke="#7FD08F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+              no: '<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M7 7 l16 16 M23 7 l-16 16" fill="none" stroke="#E8807F" stroke-width="4" stroke-linecap="round"/></svg>'};
+function togglePlay() {
+  if (timer) stopPlay();
+  else { timer = setInterval(() => show((cur + 1) % D.frames.length), 1000 / D.run.fps); $('w5play').textContent = 'Pause'; }
+}
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; } $('w5play').textContent = 'Play'; }
 function trackSVG(d) {
   const W = 1680, lane = 36, gap = 8, n = d.frames.length, x0 = 130, fw = (W - x0) / n;
   d.tx0 = x0; d.tfw = fw;
@@ -496,7 +541,8 @@ function applyRun(d) {
   $('w5track').innerHTML = trackSVG(d);
   $('w5lim').style.left = (100 * bud / d.gmax) + '%';
   $('w5gmax').textContent = d.gmax.toFixed(0) + ' ms';
-  $('w5mslab').textContent = wall ? 'wall-clock / frame' : 'NPU, this frame';
+  $('w5mslab').textContent = wall ? 'wall-clock / frame' : 'NPU time, this frame';
+  $('w5scrub').max = d.frames.length - 1;
   show(0);
   /* scene 6 */
   const ga = grade(S.agree === n, S.agree >= 0.9 * n), gc = grade(S.cos_min >= 0.9999, S.cos_min >= 0.98);
@@ -522,11 +568,6 @@ function applyRun(d) {
       (S.within_budget === S.npu_n ? 'every timed frame' : S.within_budget + ' of ' + S.npu_n + ' timed frames') + ' inside ' + bud.toFixed(1) + ' ms';
   }
   $('c6').innerHTML = barsSVG(d);
-  /* scene 12 */
-  $('r12a').innerHTML = S.agree + '/' + n;
-  $('r12c').innerHTML = f6(S.cos_min);
-  $('r12r').innerHTML = wall ? 'not timed' : U(f2(S.npu_mean_ms), 'ms');
-  $('r12rsub').textContent = wall ? 'runtime timer unavailable this run' : 'mean NPU time per frame vs ' + bud.toFixed(1) + ' ms';
   /* appendix A2 */
   const L = d.latency;
   const base = s => String(s || 'n/a').replace(/(?:~|\/)[^\s,;()]*\/([^\/\s,;()]+)/g, '$1');
@@ -681,11 +722,19 @@ const HOOK = {
   }
 };
 $('w5track').addEventListener('click', e => {
+  e.stopPropagation();
   if (!D) return; const r = e.currentTarget.getBoundingClientRect(), s = r.width / 1680;
   const k = Math.floor((e.clientX - r.left - D.tx0 * s) / (D.tfw * s)); if (k >= 0 && k < D.frames.length) { stopPlay(); show(k); }
 });
+/* scene 5 controls (the old page's player): toggles, play, scrubber, full screen; none of them moves the slides */
+$('w5tgrid').addEventListener('click', e => { const b = e.currentTarget; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); $('w5grid').classList.toggle('on'); b.blur(); });
+$('w5tovl').addEventListener('click', e => { const b = e.currentTarget; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); $('w5ovl').classList.toggle('on'); b.blur(); });
+$('w5play').addEventListener('click', e => { togglePlay(); e.currentTarget.blur(); });
+$('w5scrub').addEventListener('input', e => { stopPlay(); show(+e.target.value); });
+$('w5full').addEventListener('click', e => { e.currentTarget.blur(); const s = $('w5screen'); if (document.fullscreenElement) document.exitFullscreen(); else s.requestFullscreen(); });
 
 /*STORY*/
+guard($('s5'));
 applyRun(JSON.parse($('ddata').textContent));
 initPick();
 const h = location.hash.slice(1), j0 = scenes.findIndex(s => s.id === h);
@@ -793,18 +842,28 @@ def _scenes(clips):
 <div class='tot'><div class='k'>Pull outputs</div><div id='t4pull' class='mid fit'></div></div>
 <div class='tot'><div class='k'>Whole run, wall clock</div><div id='t4wall' class='mid fit'></div><div class='k2'>decode, laptop pass, phone pass and page</div></div></div></div>""",
         "s5": """<h2 id='w5h2'></h2>
-<div class='cols'>
-<div class='chan lapcol'><h3>Laptop, FP32 reference</h3><div id='w5lh' class='lab fit'></div><div id='w5t3h' class='t3'></div>
-<div id='w5mh' class='hm'>""" + "<i></i>" * 196 + """</div><div class='hmcap'>where its label comes from, per patch</div></div>
-<div class='mid5'><div class='screen'><img id='w5img' alt='current frame'><div id='w5wtag' class='wtag'>warm-up, excluded from stats</div></div>
-<div class='row'><span id='w5match' class='pill ok'></span><span id='w5fr' class='nw'></span></div>
-<div class='stats'><div><div class='k'>cosine, this frame</div><div id='w5cos' class='v fit'></div></div>
-<div><div id='w5mslab' class='k'></div><div id='w5ms' class='v fit'></div></div></div>
+<div class='pl'>
+<div class='pleft'><div id='w5screen'><div class='sq'><img id='w5img' alt='current frame'>
+<div id='w5ovl' class='ovl hmo'>""" + "<i></i>" * 196 + """</div><div id='w5grid' class='ovl gridl'></div>
+<div id='w5fr' class='fcount'></div><div id='w5wtag' class='wtag'>warm-up, excluded from stats</div></div></div>
+<div class='tog'><button id='w5tgrid' class='btn' aria-pressed='false'>Show the 14×14 patches</button>
+<button id='w5tovl' class='btn' aria-pressed='false'>Overlay where the label comes from</button></div>
+<div class='ctl'><button id='w5play' class='btn play'>Play</button><input id='w5scrub' class='rng' type='range' min='0' max='59' value='0' aria-label='frame'>
+<button id='w5full' class='btn' title='full screen' aria-label='full screen'><svg width='28' height='28' viewBox='0 0 28 28' aria-hidden='true'>
+<path d='M3 10 V3 H10 M18 3 H25 V10 M25 18 V25 H18 M10 25 H3 V18' fill='none' stroke='#C9D3E3' stroke-width='3'/></svg></button></div></div>
+<div class='pright'>
+<div class='cards'><div class='card lapc'><div class='who'>Laptop FP32 says</div><div id='w5lh' class='lab fit'></div><div id='w5t3h' class='t3'></div></div>
+<div class='card phoc'><div class='who'>Phone NPU says</div><div id='w5lp' class='lab fit'></div><div id='w5t3p' class='t3'></div></div></div>
+<div id='w5match'></div>
+<div class='stats'><div><span class='k'>cosine, this frame</span><b id='w5cos' class='v'></b></div>
+<div><span id='w5mslab' class='k'></span><b id='w5ms' class='v'></b></div></div>
 <div class='gauge'><div id='w5fill' class='fill'></div><div id='w5lim' class='lim'></div></div>
-<div class='gcap'><span>0 ms</span><span style='color:var(--gold)'><span data-v='budget'></span> ms budget</span><span id='w5gmax'></span></div></div>
-<div class='chan phocol'><h3>Phone NPU</h3><div id='w5lp' class='lab fit'></div><div id='w5t3p' class='t3'></div>
-<div id='w5mp' class='hm'>""" + "<i></i>" * 196 + """</div></div>
-</div>
+<div class='gcap'><span>0 ms</span><span style='color:var(--gold)'><span data-v='budget'></span> ms budget</span><span id='w5gmax'></span></div>
+<div class='maps'><div class='lapm'><div class='cap'>Laptop FP32</div><div id='w5mh' class='hm'>""" + "<i></i>" * 196 + """</div></div>
+<div class='phom'><div class='cap'>Phone NPU</div><div id='w5mp' class='hm'>""" + "<i></i>" * 196 + """</div></div>
+<div class='mexp'><div class='scale'><span>none</span><i></i><span class='hi'>strong vote for the top class</span></div>
+<p>Each square is one 16×16 patch's vote for the label. Same picture on both sides = the NPU reproduced full precision.</p></div></div>
+</div></div>
 <div id='w5track' class='track'></div>""",
         "s6": """<h2 id='s6h2'></h2>
 <div class='kpis'>
@@ -814,15 +873,6 @@ def _scenes(clips):
 <div id='warn6' class='warn' style='display:none'></div><div id='s6rsub' class='sub'></div></div>
 </div>
 <div id='c6' class='chart pre' data-step='1'></div>""",
-        "s12": f"""<h2>Thank you. Questions?</h2>
-<div class='rec'>
-<div><div id='r12a' class='mid fit'></div><div class='sub'>frames with the same answer, this run</div></div>
-<div><div id='r12c' class='mid fit'></div><div class='sub'>{_hy('worst-frame feature cosine, this run')}</div></div>
-<div><div id='r12r' class='mid fit'></div><div id='r12rsub' class='sub'></div></div>
-</div>
-<p class='rep'>From the report: {rp['lat_unrolled']} to {rp['lat_cumsum_snpe']} to {rp['lat_qnn']} ms per frame; naive INT8 cosine {rp['int8_cos_cumsum']},
-mixed INT16/INT8 {rp['mixed_cos']} at {rp['mixed_mb']} MB vs {rp['fp32_mb']} MB.</p>
-<div class='repo'>Code: github.com/MagnumSolis/rwkv-edge</div>""",
         "sA2": f"""<h2>How every number was made</h2>
 <div class='two'><ul class='m'>
 <li id='m2t'></li><li id='m2w'></li>
