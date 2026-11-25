@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Export the deck's presenter notes as speaker notes: one block per scene, in scene order, with the
-target time and the cumulative time, the spoken lines, and the likely question with its answer.
+target time and the cumulative time, the spoken lines, and the likely questions with their answers.
 
     python 3_edge_demo/export_notes.py [--out-dir /mnt/c/rwkv-demo-clips]
 
@@ -27,19 +27,19 @@ def mmss(s):
 
 
 def scenes():
-    """[(label, title, secs, start, end, spoken lines, question, answer)] in deck order."""
+    """[(label, title, secs, start, end, spoken lines, [(question, answer)])] in deck order."""
     out, t = [], 0
     for sid, title, _ in SCENES:
         secs = ST.SECS.get(sid, 0)
-        spoken, q, a = [], "", ""
+        spoken, qa = [], []
         for line in ST.NOTES.get(sid, "").split("\n"):
             line = line.strip()
             if line.startswith("Q:"):
                 q, _, a = line[2:].partition(" A:")
-                q, a = q.strip(), a.strip()
+                qa.append((q.strip(), a.strip()))
             elif line:
                 spoken.append(line)
-        out.append((sid[1:], title, secs, t, t + secs, spoken, q, a))
+        out.append((sid[1:], title, secs, t, t + secs, spoken, qa))
         t += secs
     return out, t
 
@@ -48,13 +48,13 @@ def as_text(rows, total):
     timed = sum(1 for r in rows if r[2])
     lines = ["SPEAKER NOTES: Vision-RWKV on a phone NPU", f"Planned talk: {mmss(total)} over {timed} timed scenes. "
              "Appendix scenes (0 s) are for questions only.", ""]
-    for label, title, secs, start, end, spoken, q, a in rows:
+    for label, title, secs, start, end, spoken, qa in rows:
         lines.append(f"Scene {label}: {title}")
         lines.append(f"  Target {secs} s; from {mmss(start)} to {mmss(end)} (cumulative {mmss(end)})" if secs
                      else f"  Questions only (cumulative stays {mmss(end)})")
         lines += [f"  - {s}" for s in spoken]
-        if q:
-            lines += [f"  Likely question: {q}", f"  Answer: {a}"]
+        for q, a in qa:
+            lines += [f"  Likely question: {q}", f"    Answer: {a}"]
         lines.append("")
     return "\n".join(lines)
 
@@ -63,10 +63,10 @@ def as_html(rows, total):
     timed = sum(1 for r in rows if r[2])
     e = html.escape
     blocks = []
-    for label, title, secs, start, end, spoken, q, a in rows:
+    for label, title, secs, start, end, spoken, qas in rows:
         when = (f"Target <b>{secs} s</b>, from {mmss(start)} to <b>{mmss(end)}</b>" if secs
                 else f"Questions only; cumulative stays {mmss(end)}")
-        qa = f"<p class='q'><b>Likely question:</b> {e(q)}</p><p class='a'><b>Answer:</b> {e(a)}</p>" if q else ""
+        qa = "".join(f"<p class='q'><b>Likely question:</b> {e(q)}</p><p class='a'><b>Answer:</b> {e(a)}</p>" for q, a in qas)
         blocks.append(f"<section><h2><span>{e(label)}</span>{e(title)}</h2><p class='t'>{when}</p>"
                       f"<ul>{''.join(f'<li>{e(s)}</li>' for s in spoken)}</ul>{qa}</section>")
     css = """@page{size:A4;margin:16mm 17mm}
