@@ -15,15 +15,28 @@ D4  browser (Playwright Chromium, 1920x1080, reduced motion): no page errors; re
     any scene at its final build step.
 D5  wall-clock path: a copy of the run with latency.method = 'wall' renders the Real-time KPI as
     'not graded' (amber) with the 'runtime timer unavailable' text, and no bar is graded.
+D6  deck_server.py --dry on a spare port: /api/clips and a poster; POST the label-change clip (202) and a
+    second POST while it runs (409); the SSE stream gives the six stages in order, then done; the run's
+    /api/run/<id>/data has the applyRun contract and equals its results.json (cosine 6 dp, ms 2 dp), the
+    label changes once, the run is stamped +0530; an unknown clip gets 400. In the browser (served): clicking
+    the clip tile runs it and lands on scene 4 with the new run, a broken mp4 upload shows the error tail,
+    and the page requests nothing outside the server.
+D7  file:// fallback: scene P says "Start deck_server.py for live runs".
 Each check prints PASS/FAIL with numbers; exit 1 if any fails. Scratch: ~/rwkv-work/demo_out/gates_deck_<ts>/.
 """
 import argparse
 import copy
 import datetime
 import json
+import os
 import re
+import socket
 import subprocess
 import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,6 +56,13 @@ def check(name, ok, detail=""):
     return ok
 
 
+EXT = re.compile(r"""(?:src|href)\s*=\s*['"]\s*(?:https?:)?//|url\(\s*['"]?\s*(?:https?:)?//|@import|<script[^>]*\ssrc=|<link\b""", re.I)
+
+
+def external_refs(page):
+    return EXT.findall(page)
+
+
 def load(run):
     R = json.loads((run / "results.json").read_text())
     thumbs = [(run / "thumbs" / f"frame_{i:03d}.jpg").read_bytes() for i in range(R["summary"]["n"])]
@@ -56,9 +76,9 @@ def ddata(page):
 
 def d1(page):
     print("D1 static")
-    ext = re.findall(r"""(?:src|href)\s*=\s*['"](?!data:|#)[^'"]+""", page)
-    check("offline: no external src/href, no <script src>, no <link>",
-          not ext and "<script src" not in page and "<link" not in page, f"{len(ext)} external refs")
+    ext = external_refs(page)
+    check("offline: no absolute URL in src/href/url(), no <script src>, no <link>, no @import", not ext,
+          f"{len(ext)} external refs" + (f": {ext[:3]}" if ext else ""))
     size = len(page.encode())
     check("deck < 3,000,000 B", size < MAX_PAGE_BYTES, f"{size:,} B")
     ids = [s[0] for s in SCENES]
@@ -123,11 +143,13 @@ def d4(sp, path, R):
         pg = b.new_page(viewport={"width": 1920, "height": 1080}, reduced_motion="reduce")
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
+        reqs = []
+        pg.on("request", lambda r: reqs.append(r.url))
         pg.goto(path.as_uri() + "#s6")
         pg.wait_for_timeout(300)
         check("no page errors", not errs, "; ".join(errs)[:300])
-        a, c, rt = pg.inner_text("#v6a"), pg.inner_text("#v6c"), pg.inner_text("#v6r")
-        exp = (f"{S['agree']}/{S['n']}", f"{S['cos_min']:.6f}", f"{S['npu_mean_ms']:.2f} ms")
+        a, c, rt = (re.sub(r"\s", "", pg.inner_text(k)) for k in ("#v6a", "#v6c", "#v6r"))
+        exp = (f"{S['agree']}/{S['n']}", f"{S['cos_min']:.6f}", f"{S['npu_mean_ms']:.2f}ms")
         check("rendered KPIs match results.json", (a, c, rt) == exp, f"{a}, {c}, {rt}")
         pg.goto(path.as_uri() + "#s1")
         pg.reload()
@@ -152,6 +174,8 @@ def d4(sp, path, R):
             if bad:
                 over[sid] = bad[:3]
         check("no element overflows the 1920x1080 stage (every scene, final step)", not over, json.dumps(over)[:400])
+        foreign = [u for u in reqs if not (u.startswith("file:") or u.startswith("data:"))]
+        check("file:// deck requests nothing but file: and data:", not foreign, f"{len(reqs)} requests" + (f"; {foreign[:3]}" if foreign else ""))
         b.close()
 
 
@@ -182,6 +206,146 @@ def d5(sp, R, thumbs):
         b.close()
 
 
+LABEL_CLIP = "06_label_change_corgi_to_sports_car.mp4"
+CONTRACT = {"run", "summary", "latency", "adb", "frames", "rebuilt_from"}
+FRAME_KEYS = {"i", "p", "h", "m", "c", "ms", "w", "t3p", "t3h", "mp", "mh", "img"}
+
+
+def http(url, data=None, ctype="application/json"):
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": ctype} if data is not None else {})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read(), r.headers.get("Content-Type", "")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers.get("Content-Type", "")
+
+
+def sse(url, timeout=180):
+    """Events of the current run until done / error."""
+    evs, t0 = [], time.time()
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        for raw in r:
+            line = raw.decode().strip()
+            if line.startswith("data: "):
+                evs.append(json.loads(line[6:]))
+                if evs[-1]["type"] in ("done", "error"):
+                    break
+            if time.time() - t0 > timeout:
+                break
+    return evs
+
+
+def d6(sp, run):
+    print("D6 deck_server.py --dry")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    out_root = SCRATCH / "server_out"
+    out_root.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, TZ="Asia/Kolkata", PY=sys.executable)
+    srv = subprocess.Popen([sys.executable, str(DEMO / "deck_server.py"), "--port", str(port), "--dry", "--run", str(run),
+                            "--out-root", str(out_root)], env=env, stdout=open(SCRATCH / "server.log", "w"), stderr=subprocess.STDOUT)
+    try:
+        for _ in range(100):
+            try:
+                if http(base + "/api/health")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        code, body, _ = http(base + "/api/clips")
+        clips = json.loads(body)["clips"] if code == 200 else []
+        names = [c["file"] for c in clips]
+        check("/api/clips lists the clips with credits", code == 200 and LABEL_CLIP in names and all(c["credit"] for c in clips),
+              f"{len(clips)} clips")
+        pc, pb, pt = http(base + "/clips/" + LABEL_CLIP.replace(".mp4", ".jpg"))
+        check("poster served as JPEG", pc == 200 and pt.startswith("image/jpeg") and pb[:2] == b"\xff\xd8", f"{len(pb):,} B")
+        code, body, _ = http(base + "/")
+        page = body.decode()
+        ext = external_refs(page)
+        check("GET / serves the deck (applyRun, no external refs)", code == 200 and "function applyRun(d)" in page and not ext,
+              f"{len(page.encode()):,} B")
+        c1, b1, _ = http(base + "/api/run", json.dumps({"clip": LABEL_CLIP}).encode())
+        c2, _, _ = http(base + "/api/run", json.dumps({"clip": LABEL_CLIP}).encode())
+        check("POST /api/run: 202, then 409 while busy", (c1, c2) == (202, 409), f"{c1}, {c2}")
+        evs = sse(base + "/api/stream")
+        starts = [e["stage"] for e in evs if e["type"] == "stage" and e["state"] == "start"]
+        dones = [e["stage"] for e in evs if e["type"] == "stage" and e["state"] == "done"]
+        order = ["decode", "laptop", "push", "npu", "pull", "results"]
+        mono = all(a["ms"] <= b["ms"] for a, b in zip(evs, evs[1:]))
+        last = evs[-1] if evs else {}
+        check("SSE: six stages in order, then done", starts == order and dones == order and mono and last.get("type") == "done",
+              f"starts {starts}; end {last.get('type')} at {last.get('ms')} ms" + (f"; {last.get('message')}" if last.get("type") == "error" else ""))
+        rid = last.get("run")
+        if rid:
+            code, body, _ = http(f"{base}/api/run/{rid}/data")
+            D = json.loads(body)
+            R = json.loads((out_root / rid / "results.json").read_text())
+            ok_keys = set(D) == CONTRACT and all(set(f) == FRAME_KEYS for f in D["frames"])
+            same = all(f"{a['cosine']:.6f}" == f"{b['c']:.6f}" and f"{a['npu_ms']:.2f}" == f"{b['ms']:.2f}"
+                       for a, b in zip(R["frames"], D["frames"])) and len(R["frames"]) == len(D["frames"])
+            same = same and f"{R['summary']['cos_min']:.6f}" == f"{D['summary']['cos_min']:.6f}" and \
+                f"{R['summary']['npu_mean_ms']:.2f}" == f"{D['summary']['npu_mean_ms']:.2f}"
+            check("run data: applyRun contract and equal to results.json", code == 200 and ok_keys and same,
+                  f"{rid}, {len(D['frames'])} frames, cos_min {D['summary']['cos_min']:.6f}")
+            labs = [f["h"] for f in D["frames"]]
+            changes = sum(1 for a, b in zip(labs, labs[1:]) if a != b)
+            check("label-change clip: one change, phone follows", changes == 1 and [f["p"] for f in D["frames"]] == labs,
+                  f"{labs[0]} -> {labs[-1]}, {changes} change")
+            fmt = "%Y%m%d_%H%M%S"
+            gap = abs((datetime.datetime.strptime(D["run"]["timestamp"], fmt) - datetime.datetime.strptime(rid[6:], fmt)).total_seconds())
+            ist = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).replace(tzinfo=None)
+            age = abs((ist - datetime.datetime.strptime(D["run"]["timestamp"], fmt)).total_seconds())
+            check("run stamped in IST (+0530): folder and timestamp agree, both IST now", D["run"].get("tz") == "+0530" and gap <= 5 and age < 900,
+                  f"{rid} / {D['run']['timestamp']} {D['run'].get('tz')}, {age:.0f} s old")
+        c3, _, _ = http(base + "/api/run", json.dumps({"clip": "nope.mp4"}).encode())
+        c4, b4, _ = http(base + "/api/runs")
+        check("unknown clip 400; /api/runs answers (live runs only)", c3 == 400 and c4 == 200 and "runs" in json.loads(b4), f"{c3}, {c4}")
+        if sp:
+            with sp() as p:
+                b = p.chromium.launch()
+                pg = b.new_page(viewport={"width": 1920, "height": 1080}, reduced_motion="reduce")
+                reqs, errs = [], []
+                pg.on("request", lambda r: reqs.append(r.url))
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.goto(base + "/#sP")
+                pg.wait_for_selector(f"button.tile[data-clip='{LABEL_CLIP}']")
+                pg.click(f"button.tile[data-clip='{LABEL_CLIP}']")
+                pg.wait_for_function("location.hash === '#s4'", timeout=180000)
+                h4, h5 = pg.inner_text("#s4h2"), pg.evaluate("document.getElementById('w5h2').textContent")
+                check("browser: tile click runs the clip and lands on scene 4 with the new run",
+                      h4.startswith("Dry run") and "agree on all" in h5 and not errs, f"{h4[:60]} / {h5}" + (f"; errors {errs}" if errs else ""))
+                with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as t:
+                    t.write(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 4096)
+                pg.goto(base + "/#sP")
+                pg.reload()
+                pg.wait_for_selector("#pFile", state="attached")
+                pg.set_input_files("#pFile", t.name)
+                pg.wait_for_selector("#sP.error", timeout=120000)
+                why, tail = pg.inner_text("#pWhy"), pg.inner_text("#pTail")
+                check("browser: a broken upload shows the error and the log tail", why.startswith("The run stopped") and len(tail.splitlines()) >= 3,
+                      why[:90])
+                Path(t.name).unlink()
+                foreign = [u for u in reqs if not (u.startswith(base) or u.startswith("data:"))]
+                check("served page requests nothing outside the server", not foreign, f"{len(reqs)} requests" + (f"; {foreign[:3]}" if foreign else ""))
+                b.close()
+    finally:
+        srv.terminate()
+        srv.wait(timeout=10)
+
+
+def d7(sp, path):
+    print("D7 file:// fallback")
+    with sp() as p:
+        b = p.chromium.launch()
+        pg = b.new_page(viewport={"width": 1920, "height": 1080})
+        pg.goto(path.as_uri() + "#sP")
+        pg.wait_for_timeout(300)
+        note = pg.inner_text("#pNote")
+        check("scene P without a server: 'Start deck_server.py for live runs'", "Start deck_server.py for live runs" in note, note[:80])
+        b.close()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", default=str(DEFAULT_RUN))
@@ -200,6 +364,8 @@ def main(argv=None):
     if sp:
         d4(sp, path, R)
         d5(sp, R, thumbs)
+        d7(sp, path)
+    d6(sp, run)
     print(f"DECK: {'PASS' if all(RES) else 'FAIL'} ({sum(RES)}/{len(RES)} checks)")
     return 0 if all(RES) else 1
 
