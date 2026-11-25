@@ -76,10 +76,12 @@ NOTES = {
            "Private: frames never leave the phone. Offline: no network. Real-time: inside a 30 fps budget. Small: the 7.78 MB memory profile.\n"
            "The last tile is our own direction for next semester: checking on the phone whether a video is synthetic, from these feature maps.\n"
            "Q: Can it be small and real-time at once? A: Not yet: the 7.78 MB profile runs at 118.2 ms on this QAIRT. That needs native 16-bit support or fusion.\n"
-           "Q: Has any of this been tried with users? A: No. We measured the backbone on the phone; the applications are directions.",
-    "s11": "Thank the examiners. Next semester: a HOFAR-style trajectory head on these feature maps. It predicts how the features move "
-           "over time; a large prediction error flags motion that breaks physics.\n"
-           "One line on latency: fuse the remaining Q-shift ops to get under 25 ms. Then take questions.\n"
+           "Q: Has any of this been tried with users? A: No. We measured the backbone on the phone; the applications are directions.\n"
+           "Q: What's next? A: A HOFAR-style trajectory head on these feature maps: it predicts how the features move over time, and a "
+           "large prediction error flags motion that breaks physics. And fusing the remaining Q-shift ops to get under 25 ms.",
+    "s11": "Thank the examiners, then one line on what is next: a HOFAR-style trajectory head on these feature maps, which predicts how "
+           "the features move over time so a large prediction error flags motion that breaks physics; and fusing the Q-shift ops to get "
+           "under 25 ms. Then take questions.\n"
            "Appendix: A1 every measurement, A2 method and credits, A3 every frame.\n"
            "Q: Does the detection work? A: It is not built yet; this semester validated the features it will read.",
     "sA1": "For questions: every number of the run on screen, adb overhead kept apart from NPU time.\n"
@@ -210,14 +212,11 @@ transition:width .7s ease-in-out .5s}
 #s10 .notyet{margin-top:34px;font-size:28px;font-weight:600;border-left:6px solid var(--gold);padding-left:20px}
 #s10 .notyet span{font-weight:400;color:var(--steel)}
 /* scene 11 */
-#s11 .thx{font-size:150px}
-#s11 .nx{display:grid;grid-template-columns:600px 1fr;gap:70px;margin-top:56px;align-items:center}
-#s11 .nx h3{font-size:30px;font-weight:600;color:var(--gold);margin:0 0 10px}
-#s11 .nx p{font-size:32px;line-height:1.35;margin:0 0 16px}
-#s11 .nx p.lat{font-size:28px;color:var(--steel)}
-#s11 .team{position:absolute;left:120px;right:120px;bottom:72px;display:flex;justify-content:space-between;align-items:flex-end;font-size:30px;line-height:1.4}
-#s11 .team b{font-weight:600}
-#s11 .team .q{font-size:56px;font-weight:600;color:var(--gold)}
+#s11 .end{position:absolute;left:120px;right:120px;top:50%;transform:translateY(-50%);text-align:center}
+#s11 .thx{font-size:190px}
+#s11 .rule{display:block;width:140px;height:5px;background:var(--gold);margin:44px auto 40px;border-radius:3px}
+#s11 .who{font-size:46px;font-weight:600}
+#s11 .repo{font-size:34px;color:var(--steel);margin-top:16px}
 /* A1, A3 */
 #sA1 .kv{display:grid;grid-template-columns:1fr 1fr;gap:0 80px}
 #sA1 .kv div{display:grid;grid-template-columns:1fr auto;gap:20px;font-size:28px;padding:11px 0;border-bottom:1px solid var(--rule)}
@@ -501,24 +500,6 @@ def _icons():
     }
 
 
-def _svg_next():
-    """Scene 11: the trajectory-head idea, no numbers: feature maps over time, a prediction, and the error that flags odd motion."""
-    W, H = 600, 300
-    cell = lambda x, y, c: f"<rect x='{x}' y='{y}' width='120' height='120' rx='6' fill='#24365E' stroke='{c}' stroke-width='4'/>"  # noqa: E731
-    g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='illustration of the trajectory head idea'>",
-         cell(10, 40, "#5B6F96"), cell(170, 40, "#5B6F96"), cell(400, 40, "#C9A227"),
-         "<path d='M52 100 C70 80 90 88 104 70' fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round'/>",
-         "<path d='M212 96 C230 76 250 84 264 64' fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round'/>",
-         "<path d='M442 92 C460 72 480 80 494 60' fill='none' stroke='#C9A227' stroke-width='5' stroke-linecap='round' stroke-dasharray='9 8'/>",
-         "<path d='M300 100 h80' stroke='#C9A227' stroke-width='5'/><path d='M370 88 l14 12 l-14 12' fill='none' stroke='#C9A227' stroke-width='5'/>",
-         "<text x='70' y='196' font-size='24' text-anchor='middle' fill='#C9D3E3'>before</text>",
-         "<text x='230' y='196' font-size='24' text-anchor='middle' fill='#C9D3E3'>now</text>",
-         "<text x='460' y='196' font-size='24' font-weight='600' text-anchor='middle' fill='#C9A227'>predicted next</text>",
-         "<text x='300' y='262' font-size='24' text-anchor='middle' fill='#FFFFFF'>far from what happens: motion that breaks physics</text>",
-         "<text x='300' y='292' font-size='20' text-anchor='middle' fill='#C9D3E3'>Illustration of the idea; not built yet.</text>"]
-    return "".join(g) + "</svg>"
-
-
 def bodies(hy):
     """Scene bodies keyed by scene id. hy = deck_page._hy (keeps hyphenated words whole in display text)."""
     rp = RP
@@ -626,13 +607,8 @@ on the NPU). Accuracy holds on both profiles; memory is met by the memory profil
 <div class='app ours'>{ic['synth']}<div>Is this video synthetic?<span>checked on the phone from these feature maps: our next-semester direction</span></div></div>
 </div>
 <p class='notyet'>None of these applications is built yet. <span>What we measured is the backbone running on the phone.</span></p>""",
-        "s11": f"""<h1 class='thx'>Thank you</h1>
-<div class='nx'><div>{_svg_next()}</div>
-<div><h3>Next semester</h3>
-<p>A {hy('HOFAR-style')} trajectory head on these feature maps: it predicts how the features move over time, and a large prediction error
-flags motion that breaks physics.</p>
-<p class='lat'>Latency: fuse the remaining {hy('Q-shift')} ops to get under the latency target.</p></div></div>
-<div class='team'><div><b>Lakshit Tanwar and Aditya Pradhan</b><br>Code: github.com/MagnumSolis/rwkv-edge</div><div class='q'>Questions?</div></div>""",
+        "s11": """<div class='end'><h1 class='thx'>Thank you</h1><i class='rule'></i>
+<p class='who'>Lakshit Tanwar and Aditya Pradhan</p><p class='repo'>github.com/MagnumSolis/rwkv-edge</p></div>""",
         "sA1": """<h2>Every number of this run</h2><div id='a1kv' class='kv'></div>""",
         "sA3": """<h2>Every frame of this run: click one to open it in the player</h2><div id='a3strip' class='strip'></div>""",
     }
