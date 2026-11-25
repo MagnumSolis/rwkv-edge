@@ -57,15 +57,18 @@ NOTES = {
     "s8": "The problem: naive INT8 ran 56.8 ms against 64.5 ms for FP32; four times fewer bits saved at most 12%. The mixed model was slower still.\n"
           "Press right, the diagnosis: SNPE launches the 2,288 ops one at a time, about 21 microseconds each, so about 48 of the 64.5 ms is "
           "launching, not maths. Like a checkout where each item takes one second to scan but three to hand over.\n"
-          "Press right, the fix: a QNN context binary compiled ahead of time runs the whole graph as one NPU job. 26.7 ms, and the outputs are "
-          "byte-identical to SNPE FP32 on 50 of 50 frames.\n"
+          "Press right, the fix: the same FP32 graph, compiled ahead of time to a QNN context binary (runs in fp16 on the NPU), is one NPU job. "
+          "26.7 ms, and the outputs are byte-identical to SNPE FP32 on 50 of 50 frames.\n"
           "Press right, the journey: 521.0 to 64.5 to 26.7 ms. A near miss: about 7% over the 25 ms target, inside the 33.3 ms frame.\n"
           "Q: Why did quantization not help speed? A: The time went to launches, not arithmetic; fewer bits do not reduce the number of launches.\n"
-          "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.",
+          "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.\n"
+          "Q: Is it FP32 or fp16? A: Same FP32 graph; the QNN compiler runs it in fp16 on the NPU; outputs byte-identical to SNPE FP32 "
+          "on 50/50 frames (report).",
     "s9": "Each gate once: accuracy passed on both profiles, memory beat its target with the memory profile, latency is a near miss with the "
           "speed profile.\n"
           "Then this run's three numbers, and the 50-frame benchmark: 33 of 50 correct, the same class as the laptop on all 50.\n"
-          "Q: Why two profiles? A: This QAIRT has no native 16-bit NPU path, so the small mixed model takes a slow route; fp16 is the fast one.\n"
+          "Q: Why two profiles? A: This QAIRT has no native 16-bit NPU path, so the small mixed model takes a slow route. The fast one is "
+          "the same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU).\n"
           "Q: Is the NPU ever faster than the laptop? A: On a heavy model, yes: Real-ESRGAN x4 (294 GMAC per frame) took 294 to 303 ms on the "
           "NPU against about 1.2 s on the laptop CPU, about 4 times faster (17 Nov 15R run, report).\n"
           "Q: How much power does it use? A: Power was not measured, so we make no energy claim.",
@@ -157,8 +160,8 @@ input[type=range].rng:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px r
 /* scene 8 */
 #s8 h2{margin-bottom:24px}
 #s8 .g8{display:grid;grid-template-columns:1000px 1fr;gap:18px 60px}
-#s8 .say{font-size:25px;line-height:1.3;color:var(--steel);margin-bottom:18px}
-#s8 .say b{display:block;color:#fff;font-weight:600;font-size:30px;line-height:1.2;margin-bottom:4px}
+#s8 .say{font-size:23px;line-height:1.28;color:var(--steel);margin-bottom:12px}
+#s8 .say b{display:block;color:#fff;font-weight:600;font-size:28px;line-height:1.2;margin-bottom:2px}
 #s8 .say .an{display:block;margin-top:6px;color:#fff;font-style:normal}
 #s8 .trn{display:grid;grid-template-columns:220px 1fr;align-items:center;margin-bottom:12px}
 #s8 .trn .tl8{font-size:24px;color:var(--steel);line-height:1.2}
@@ -166,7 +169,7 @@ input[type=range].rng:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px r
 #s8 .tr8 span{display:flex;height:100%}
 #s8 .tr8 .d{display:block;width:24px;height:100%;background:repeating-linear-gradient(45deg,#3A4E78 0 5px,#5B6F96 5px 8px);
 transition:width .7s ease-in-out .5s}
-#s8 .tr8 .c{display:block;width:8px;height:100%;background:var(--pho)}
+#s8 .tr8 .c{display:block;width:8px;height:100%;background:var(--pho);box-shadow:1px 0 0 var(--pho)}
 #s8 .tr8.joined .d{width:0}
 #s8 .cap8{font-size:22px;color:var(--steel);margin:2px 0 0 220px}
 #s8 .jr{grid-column:1/3}
@@ -272,7 +275,8 @@ function applyStory(d) {
     [wall ? 'Budget' : 'NPU p95', wall ? S.budget_ms.toFixed(1) + ' ms, not judged' : f2(S.npu_p95_ms) + ' ms'],
     [wall ? 'Frame rate' : 'Frames in ' + S.budget_ms.toFixed(1) + ' ms', wall ? 'not graded' : S.within_budget + ' / ' + S.npu_n + ', ' + S.eff_fps.toFixed(1) + ' fps'],
     ['Warm-up frame 0', f2(L.warmup_ms) + ' ms, excluded'], ['Label changes, phone / laptop', S.phone_changes + ' / ' + S.host_changes],
-    ['Laptop FP32 per frame', f2(S.host_mean_ms) + ' ms'], ['Model on the phone', (S.model_bytes / 1e6).toFixed(1) + ' MB'],
+    ['Laptop FP32 per frame', f2(S.host_mean_ms) + ' ms'],
+    ['Model', 'FP32 graph, QNN binary (fp16), ' + (S.model_bytes / 1e6).toFixed(1) + ' MB'],
     ['Push / NPU call / pull', oh.call_ms == null ? 'not run (dry)' : fms(oh.push_ms) + ' / ' + fms(oh.call_ms) + ' / ' + fms(oh.pull_ms) + ' ms'],
     ['Whole run, wall clock', (S.total_wall_ms / 1000).toFixed(1) + ' s']];
   $('a1kv').innerHTML = rows.map(r => '<div><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('');
@@ -396,32 +400,35 @@ def _svg_band():
 def _svg_ms():
     """Scene 8: ms per frame on the phone (report), one bar per variant; step 1 splits the FP32 bar into launches
     and maths, step 2 adds the QNN binary row. Gold = 33.3 ms frame, dashed = 25 ms target."""
-    W, l, r, top, rh, gap = 1000, 300, 110, 46, 46, 14
-    xmax = 125.0
+    # every label has a fixed slot sized for wide fallback fonts (DejaVu Sans) and a data-max the JS enforces
+    W, l, r, top, rh, gap = 1000, 330, 130, 46, 50, 14
+    xmax = 130.0
     X = lambda v: l + (W - l - r) * v / xmax  # noqa: E731
-    rows = [("FP32, SNPE", RP["lat_cumsum_snpe"], None), ("naive INT8, SNPE", RP["int8_ms"], None),
-            ("mixed INT16/INT8, SNPE", RP["mixed_ms"], None), ("FP32, one QNN binary", RP["lat_qnn"], 2)]
+    rows = [(["FP32, SNPE"], RP["lat_cumsum_snpe"], None), (["naive INT8, SNPE"], RP["int8_ms"], None),
+            (["mixed INT16/INT8, SNPE"], RP["mixed_ms"], None), (["FP32 graph,", "one QNN binary (fp16)"], RP["lat_qnn"], 2)]
     H = top + len(rows) * (rh + gap) + 28
     y_of = lambda i: top + i * (rh + gap)  # noqa: E731
     g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='ms per frame on the phone, report numbers'>",
          "<defs><pattern id='h8' width='8' height='8' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'>"
          "<rect width='8' height='8' fill='#3A4E78'/><rect width='3' height='8' fill='#6F86B0'/></pattern></defs>",
-         f"<text x='0' y='24' font-size='23' fill='#C9D3E3'>ms per frame on the phone, cumsum graph (report)</text>"]
+         f"<text x='0' y='24' font-size='23' fill='#C9D3E3' data-max='{W}'>ms per frame on the phone, cumsum graph (report)</text>"]
     for i, (lab, v, st) in enumerate(rows):
         y, fv = y_of(i), float(v)
         a = f" data-step='{st}'" if st else ""
-        col = "#D9731A"
         vx = max(X(fv), X(33.3)) + 12  # value label clear of the reference lines
-        g.append(f"<g{a}><text x='0' y='{y + 32}' font-size='25' fill='#FFFFFF'>{lab}</text>"
-                 f"<rect x='{l}' y='{y}' width='{X(fv) - l:.1f}' height='{rh}' rx='3' fill='{col}'/>"
-                 f"<text x='{vx:.1f}' y='{y + 33}' font-size='28' font-weight='600' fill='#FFFFFF'>{v} ms</text>"
-                 + (f"<text x='{vx + 108:.1f}' y='{y + 33}' font-size='24' fill='#F0A060'>one NPU job</text>" if st else "") + "</g>")
+        if len(lab) == 1:
+            name = f"<text x='0' y='{y + 33}' font-size='22' fill='#FFFFFF' data-max='{l - 12}'>{lab[0]}</text>"
+        else:
+            name = "".join(f"<text x='0' y='{y + 21 + 25 * k}' font-size='21' fill='#FFFFFF' data-max='{l - 12}'>{s}</text>"
+                           for k, s in enumerate(lab))
+        g.append(f"<g{a}>{name}<rect x='{l}' y='{y}' width='{X(fv) - l:.1f}' height='{rh}' rx='3' fill='#D9731A'/>"
+                 f"<text x='{vx:.1f}' y='{y + 35}' font-size='28' font-weight='600' fill='#FFFFFF' data-max='{W - vx:.0f}'>{v} ms</text></g>")
     # step 1: the FP32 bar is mostly launches
-    y, dm = y_of(0), float(RP["dispatch_ms"])
+    y, dm, x64 = y_of(0), float(RP["dispatch_ms"]), X(float(RP["lat_cumsum_snpe"]))
     g.append(f"<g data-step='1'><rect x='{l}' y='{y}' width='{X(dm) - l:.1f}' height='{rh}' rx='3' fill='url(#h8)'/>"
-             f"<text x='{l + 12}' y='{y + 31}' font-size='23' font-weight='600' fill='#FFFFFF'>launches</text>"
-             f"<text x='{(X(dm) + X(float(RP['lat_cumsum_snpe']))) / 2:.1f}' y='{y + 31}' font-size='21' font-weight='600' "
-             f"text-anchor='middle' fill='#1B2A4A'>maths</text></g>")
+             f"<text x='{l + 10}' y='{y + 33}' font-size='22' font-weight='600' fill='#FFFFFF' data-max='{X(dm) - l - 20:.0f}'>launches</text>"
+             f"<text x='{(X(dm) + x64) / 2:.1f}' y='{y + 32}' font-size='19' font-weight='600' text-anchor='middle' fill='#1B2A4A' "
+             f"data-max='{x64 - X(dm) - 8:.0f}'>maths</text></g>")
     yb = top + len(rows) * (rh + gap) - gap
     g.append(f"<line x1='{X(33.3):.1f}' y1='{top - 8}' x2='{X(33.3):.1f}' y2='{yb + 6}' stroke='#C9A227' stroke-width='4'/>"
              f"<line x1='{X(25):.1f}' y1='{top - 8}' x2='{X(25):.1f}' y2='{yb + 6}' stroke='#FFFFFF' stroke-width='2.5' stroke-dasharray='8 7'/>"
@@ -437,7 +444,7 @@ def _svg_journey():
     X = lambda v: l + (W - l - r) * (math.log10(v) - lo) / (hi - lo)  # noqa: E731
     pts = [(float(RP["lat_unrolled"]), RP["lat_unrolled"], f"original graph, {RP['ops_unrolled']} ops"),
            (float(RP["lat_cumsum_snpe"]), RP["lat_cumsum_snpe"], f"cumsum rewrite, {RP['ops_cumsum']} ops, bit-exact"),
-           (float(RP["lat_qnn"]), RP["lat_qnn"], "one QNN binary")]
+           (float(RP["lat_qnn"]), RP["lat_qnn"], "one QNN binary (fp16)")]
     g = [f"<svg viewBox='0 0 {W} {H}' width='{W}' height='{H}' role='img' aria-label='latency journey, report numbers, log scale'>",
          f"<text x='0' y='22' font-size='23' fill='#C9D3E3'>The journey: ms per frame on the phone (report; log scale)</text>",
          f"<line x1='{l}' y1='{y}' x2='{W - r}' y2='{y}' stroke='#3A4E78' stroke-width='6' stroke-linecap='round'/>"]
@@ -452,12 +459,17 @@ def _svg_journey():
         g.append(f"<line x1='{X(a) - 22:.1f}' y1='{y}' x2='{X(b) + 30:.1f}' y2='{y}' stroke='#D9731A' stroke-width='6'/>"
                  f"<path d='M{X(b) + 18:.1f},{y - 12} L{X(b) + 34:.1f},{y} L{X(b) + 18:.1f},{y + 12}' fill='none' stroke='#D9731A' "
                  f"stroke-width='5' transform='rotate(180 {X(b) + 26:.1f} {y})'/>")
+    # labels never share space: 26.7 extends left of its dot, 64.5 right of its dot, 521.0 is centred; each has a slot (data-max)
+    x0, x1, x2 = X(pts[2][0]), X(pts[1][0]), X(pts[0][0])
+    half = min(W - x2, 250) - 4  # the 521.0 label is centred and may use this much either side
+    slots = [("middle", x2, 2 * half),
+             ("start", x1 - 14, (x2 - half) - (x1 - 14) - 24),
+             ("end", x0 + 14, x0 + 14 - l)]
     for k, (v, s, lab) in enumerate(pts):
-        anchor = "start" if k == 2 else "middle"
-        tx = X(v) - 14 if k == 2 else X(v)
+        anchor, tx, mx = slots[k]
         g.append(f"<circle cx='{X(v):.1f}' cy='{y}' r='14' fill='{'#D9731A' if k == 2 else '#1B2A4A'}' stroke='#D9731A' stroke-width='5'/>"
-                 f"<text x='{tx:.1f}' y='{y - 52}' font-size='34' font-weight='600' text-anchor='{anchor}' fill='#FFFFFF'>{s} ms</text>"
-                 f"<text x='{tx:.1f}' y='{y - 26}' font-size='21' text-anchor='{anchor}' fill='#C9D3E3'>{lab}</text>")
+                 f"<text x='{tx:.1f}' y='{y - 52}' font-size='34' font-weight='600' text-anchor='{anchor}' fill='#FFFFFF' data-max='{mx:.0f}'>{s} ms</text>"
+                 f"<text x='{tx:.1f}' y='{y - 26}' font-size='21' text-anchor='{anchor}' fill='#C9D3E3' data-max='{mx:.0f}'>{lab}</text>")
     return "".join(g) + "</svg>"
 
 
@@ -574,8 +586,9 @@ about {rp['dispatch_ms']} of the {rp['lat_cumsum_snpe']} ms is launching, not ma
 <div class='trn'><div class='tl8'>SNPE: one launch per op</div><div class='tr8'>{_train()}</div></div>
 <div class='trn' data-step='2'><div class='tl8'>QNN binary: one NPU job</div><div id='s8q' class='tr8'>{_train()}</div></div>
 <p class='cap8'><b class='illu'>Illustration</b>: 24 of the {rp['ops_cumsum']} ops, to scale with the report averages. Hatched: launch; orange: maths.</p></div>
-<div data-step='2'><p class='say'><b>The fix: one NPU job</b>A QNN context binary compiled ahead of time for the SM8845 NPU runs the whole graph
-as one job: {rp['lat_qnn']} ms, outputs byte-identical to SNPE FP32 on {rp['same_class']} frames (report).</p></div>
+<div data-step='2'><p class='say'><b>The fix: one NPU job</b>The same FP32 graph, compiled ahead of time to a QNN context binary for the
+SM8845 NPU (runs in fp16 on the NPU): the whole graph is one job. {rp['lat_qnn']} ms, outputs byte-identical to SNPE FP32 on
+{rp['same_class']} frames (report).</p></div>
 <div class='jr' data-step='3'>{_svg_journey()}
 <p class='say' style='color:#F0A060;font-size:28px;font-weight:600;margin:0'>A near miss: {rp['lat_qnn']} ms is {rp['over']} over the 25 ms target, inside the 33.3 ms frame (report).</p></div>
 </div>""",
@@ -589,7 +602,8 @@ as one job: {rp['lat_qnn']} ms, outputs byte-identical to SNPE FP32 on {rp['same
 <tr><td>Latency<span>ms per frame</span></td><td>≤ {rp['target_ms']} ms</td><td class='v'>{rp['lat_qnn']} ms<span>{rp['over']} over the target</span></td>
 <td class='v'>{rp['mixed_ms']} ms</td><td><span class='pill near'>near miss</span></td></tr>
 </table>
-<p class='rlab rl'>Report numbers ({rp['src_report']}). Accuracy holds on both profiles; memory is met by the memory profile, latency judged on the speed profile.</p>
+<p class='rlab rl'>Report numbers ({rp['src_report']}). Speed profile: the same FP32 graph, compiled to a QNN context binary (runs in fp16
+on the NPU). Accuracy holds on both profiles; memory is met by the memory profile, latency judged on the speed profile.</p>
 <div class='low'>
 <div class='run9'><div class='k'>This run, on the phone (<span data-v='clip'></span>)</div><div class='three'>
 <div><span id='k9a' class='pill'></span><div id='r9a' class='mid fit'></div><div class='sub'>frames with the same top-1 class</div></div>

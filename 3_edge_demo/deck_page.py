@@ -292,6 +292,14 @@ function fitEl(el) {
   while (el.scrollWidth > el.clientWidth + 1 && s > min) { s *= 0.94; el.style.fontSize = s.toFixed(1) + 'px'; }
 }
 function fitAll(root) { root.querySelectorAll('.fit').forEach(fitEl); }
+/* SVG labels with a slot (data-max, user units): squeeze any that a wider font pushes past it */
+function fitSvg(root) {
+  root.querySelectorAll('text[data-max]').forEach(t => {
+    t.removeAttribute('textLength'); const m = +t.dataset.max;
+    if (m > 0 && t.getComputedTextLength() > m) { t.setAttribute('textLength', m); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+  });
+}
+function fitSvgAll() { scenes.forEach(s => { const on = s.classList.contains('on'); s.classList.add('on'); fitSvg(s); if (!on) s.classList.remove('on'); }); }
 
 /* ---------- scene engine ---------- */
 const steps = sc => Array.from(sc.querySelectorAll('[data-step]')).sort((a, b) => a.dataset.step - b.dataset.step);
@@ -737,6 +745,8 @@ $('w5full').addEventListener('click', e => { e.currentTarget.blur(); const s = $
 guard($('s5'));
 applyRun(JSON.parse($('ddata').textContent));
 initPick();
+fitSvgAll();
+if (document.fonts) document.fonts.ready.then(fitSvgAll);
 const h = location.hash.slice(1), j0 = scenes.findIndex(s => s.id === h);
 go(j0 >= 0 ? j0 : 0, 0);
 """
@@ -879,6 +889,7 @@ def _scenes(clips):
 <li><b>Cosine:</b> the phone's 192×14×14 feature map against the laptop FP32 feature map of the same frame. Top-1: average pool,
 then the checkpoint's classifier head, on both.</li>
 <li><b>Preprocessing:</b> short edge 256 (bicubic), centre crop 224, ImageNet mean and std: the benchmark function.</li>
+<li><b>Model on the phone:</b> the same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU).</li>
 <li><b>Phone call:</b> one qnn-net-run over all frames; adb times are the laptop's clock around single adb calls. Times shown in IST.</li>
 <li><b>Report reference:</b> docs/18 run B, {rp['qnn_ref_ms']} ms mean NetRun, cosine 0.999995 (OnePlus 15R, 14 Nov).</li>
 </ul>
