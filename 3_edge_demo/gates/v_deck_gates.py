@@ -23,10 +23,13 @@ D6  deck_server.py --dry on a spare port: /api/clips and a poster; POST the labe
     and the page requests nothing outside the server.
 D7  file:// fallback: scene P says "Start deck_server.py for live runs".
 D8  story scenes (visible text, notes): scene order 1, 2, 3, P, 4-11, A1-A3; no placeholder, AI Hub, power or
-    commercial words; every report number on screen in a scene labelled 'report'; 'illustration' on 2, 3, 7, 8;
-    scene 9 says each number once and has no runtime comparison; scene 11 has no digits; scene 5 carries the old
-    player's controls; the deleted honest-notes points are Q&A in the notes of 6 and 9; talk plan about 9 min.
-D4 also drives scenes 2 and 5 with the mouse and slider keys and checks the slide does not change, and '1 0' / '1 1'.
+    commercial words; every report number on screen in a scene labelled 'report'; 'illustration' on 2, 3, 7;
+    scene 2 is the timelapse (no arcs, toggle or decay; quadratic vs linear); scene 8 has three steps and no mixed
+    bar or journey; scene 9 is three result blocks, no table, each number once; scene 11 is only thank you, names,
+    repo; what left those scenes is in their notes; scene 5 carries the old player's controls; the deleted
+    honest-notes points are Q&A in the notes of 6 and 9; talk plan about 9 min.
+D4 also drives scenes 2 (slider scrub, r replay, the timelapse with motion on) and 5 with the mouse and keys and
+    checks the slide does not change, and '1 0' / '1 1'.
 Each check prints PASS/FAIL with numbers; exit 1 if any fails. Scratch: ~/rwkv-work/demo_out/gates_deck_<ts>/.
 """
 import argparse
@@ -196,22 +199,28 @@ def interact(pg, path):
     """Mouse and slider use inside scenes 2 and 5 changes the scene, never the slide."""
     pg.goto(path.as_uri() + "#s2")
     pg.reload()
-    pg.click("#wksv [data-g='2']")
-    q = pg.evaluate("WK.q")
-    pg.click("#wkA")
-    mode = pg.evaluate("WK.mode")
-    w0 = pg.evaluate("$('wkw').value")
-    pg.focus("#wkw")
+    final = [pg.inner_text(k) for k in ("#txN", "#txP", "#txS")]  # reduced motion: the final state at once
+    pg.focus("#txres")
+    pg.keyboard.press("Home")
+    small = [pg.inner_text(k) for k in ("#txN", "#txP", "#txS")]
     pg.keyboard.press("ArrowRight")
-    pg.keyboard.press("ArrowRight")
-    w1 = pg.evaluate("$('wkw').value")
-    pg.focus("#wkres")
-    pg.keyboard.press("End")
-    n_att = pg.inner_text("#wkP")
+    side = pg.inner_text("#txrv")
     h2 = pg.evaluate("location.hash")
-    check("scene 2: clicks and slider keys change the illustration, not the slide",
-          q == 2 and mode == "att" and int(w1) == int(w0) + 2 and n_att == "16,777,216" and h2 == "#s2",
-          f"query p{q}, {mode}, w {w0} to {w1}, 1024 px gives {n_att} pairs, hash {h2}")
+    pg.keyboard.press("Escape")
+    pg.keyboard.press("r")  # replay: reduced motion goes straight to the final state again
+    again = pg.inner_text("#txN")
+    check("scene 2: timelapse ends at 1024 px; slider keys scrub it, not the slide; r replays",
+          final == ["4,096", "16,777,216", "8,192"] and small == ["196", "38,416", "392"] and side == "256 px" and h2 == "#s2" and again == "4,096",
+          f"final {final}, Home {small}, ArrowRight {side}, hash {h2}, after r {again}")
+    mp = pg.context.browser.new_page(viewport={"width": 1920, "height": 1080}, reduced_motion="no-preference")
+    mp.goto(path.as_uri() + "#s2")  # motion on: the timelapse starts at 224 px and runs
+    mp.wait_for_timeout(300)
+    early = mp.evaluate("TX.side")
+    mp.wait_for_timeout(7400)
+    late = mp.evaluate("[TX.side, TX.raf]")
+    mp.close()
+    check("scene 2 with motion: starts near 224 px and holds 1024 px after about 7 s", early < 300 and late == [1024, 0],
+          f"{early:.0f} px at 0.3 s, {late[0]:.0f} px at 7.7 s")
     pg.goto(path.as_uri() + "#s5")
     pg.reload()
     pg.wait_for_timeout(200)
@@ -393,14 +402,18 @@ def d6(sp, run):
 
 
 SCENE_ORDER = ["s1", "s2", "s3", "sP", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "sA1", "sA2", "sA3"]
-REPORT_NUMBERS = ["0.283", "0.063", "0.9968", "7.78", "52.4", "23,007", "2,288", "521.0", "64.5", "26.7", "118.2", "56.8",
+REPORT_NUMBERS = ["0.283", "0.063", "0.9968", "7.78", "52.4", "2,288", "64.5", "26.7", "118.2", "56.8",
                   "0.999995", "33/50", "50/50", "85%", "about 7%"]
+# moved off the screens in P7: they must live on in the presenter notes of the named scene
+NOTE_NUMBERS = {"s8": ["521.0", "23,007", "118.2", "byte-identical to SNPE FP32 on 50/50"], "s9": ["33/50", "118.2"],
+                "s10": ["What's next?", "HOFAR"], "s11": ["HOFAR", "Q-shift", "25 ms"]}
+S11_ONLY = "Thank you Lakshit Tanwar and Aditya Pradhan github.com/MagnumSolis/rwkv-edge"
 FORBIDDEN = ["0.994", "AI Hub", "4.76", "watt", "Coming in the next build", "placeholder", "TODO", "lorem",
              "startup", "start-up", "commercial", "product", "market", "customer", "monetis", "monetiz"]
 # moved from the deleted 'honest notes' scene into the Q&A of scenes 6 and 9
 NOTE_POINTS = {"laptop faster": "laptop CPU is faster", "ESRGAN NPU": "294 to 303 ms", "ESRGAN CPU": "about 1.2 s",
                "no power": "Power was not measured", "batch over USB": "over USB as one batch"}
-S9_ONCE = ["0.999995", "0.9968", "7.78 MB", "118.2 ms", "52.4", "26.7 ms", "26.7 MB", "85%", "about 7%", "33/50", "50/50"]
+S9_ONCE = ["0.999995", "0.9968", "7.78", "52.4", "26.7", "85%", "about 7%"]
 
 
 def visible(page):
@@ -424,21 +437,37 @@ def d8(page):
     unlabelled = [(sid, n) for sid, h in secs.items() for n in REPORT_NUMBERS if n in h and "report" not in h.lower()]
     check("every report number is on screen, in a scene that labels it 'report'", not absent and not unlabelled,
           f"{len(REPORT_NUMBERS)} numbers" + (f"; absent {absent}" if absent else "") + (f"; unlabelled {unlabelled[:4]}" if unlabelled else ""))
-    no_illu = [sid for sid in ("s2", "s3", "s7", "s8") if "illustration" not in secs.get(sid, "").lower()]
+    no_illu = [sid for sid in ("s2", "s3", "s7") if "illustration" not in secs.get(sid, "").lower()]
     scan = "scan" in secs.get("s3", "") and "sweep: illustration" in secs.get("s3", "")
-    check("'illustration' on scenes 2, 3 (the scan sweep), 7 and 8", not no_illu and scan, f"missing on {no_illu}" if no_illu else "")
+    check("'illustration' on scenes 2 (cost formulas), 3 (the scan sweep) and 7", not no_illu and scan, f"missing on {no_illu}" if no_illu else "")
+    raw = {sid: page.split(f"id='{sid}'", 1)[1].split("</section>", 1)[0] for sid in ("s2", "s8", "s9")}
     s2 = secs.get("s2", "")
-    check("scene 2: attention weights called made up; no old target row", "made up" in s2 and "Accuracy" not in s2 and "≤ 25" not in s2)
+    old2 = [w for w in ("Decay", "id='wkw'", "id='wksv'", "data-g=", "made up") if w in raw["s2"]]
+    new2 = [w for w in ("id='txbox'", "id='txgrid'", "id='txsv'", "id='txq'", "id='txl'", "id='txN'", "id='txP'", "id='txS'",
+                        "id='txres' class='rng' type='range' min='224' max='1024'") if w not in raw["s2"]]
+    # growth is quadratic vs linear; 'exponential' must not describe it (scene 7's e^k 'exponentials' are the maths, not growth)
+    words = "quadratic" in s2 and "linear" in s2 and "exponential" not in (s2 + notes.get("s2", "")).lower()
+    check("scene 2: timelapse (image, grid, curves, counters, scrub slider); no arcs, toggle or decay; quadratic vs linear, never exponential",
+          not old2 and not new2 and words, (f"old {old2}; " if old2 else "") + (f"missing {new2}" if new2 else "") or "ok")
     s9 = secs.get("s9", "")
-    rt = [w for w in ("SNPE", "for context", "runtime comparison", " vs SNPE") if w in s9]
+    rt = [w for w in ("SNPE", "for context", "runtime comparison", "Speed profile:", "Top-1") if w in s9]
     twice = [(n, s9.count(n)) for n in S9_ONCE if s9.count(n) != 1]
-    check("scene 9: no runtime comparison, each number once, 'this run' labelled", not rt and not twice and "This run" in s9,
-          (f"runtime words {rt}; " if rt else "") + (f"counts {twice}" if twice else f"{len(S9_ONCE)} numbers once each"))
-    s11 = secs.get("s11", "")
-    digits = re.findall(r"\d+", s11)
-    check("scene 11: no numbers or data; thank you, next semester, team, repo",
-          not digits and all(w in s11 for w in ("Thank you", "Next semester", "HOFAR", "trajectory head", "shift ops", "github.com/MagnumSolis/rwkv-edge", "Aditya Pradhan")),
-          f"digits {digits}" if digits else "no digits")
+    blocks = raw["s9"].count("class='rb'")
+    check("scene 9: three result blocks, no table, each number once, no runtime comparison, 'this run, live on the phone'",
+          "<table" not in raw["s9"] and blocks == 3 and not rt and not twice and "This run, live on the phone" in s9,
+          (f"found {rt}; " if rt else "") + (f"counts {twice}" if twice else f"{blocks} blocks, {len(S9_ONCE)} numbers once each"))
+    s8 = secs.get("s8", "")
+    gone8 = [w for w in ("118.2", "521.0", "23,007", "journey", "Illustration", "mixed") if w in s8]
+    need8 = [w for w in ("Dispatch-bound, not compute-bound", "about 48 ms launching 2,288 ops, one at a time", "maths", "56.8", "64.5",
+                         "26.7", "25 ms target", "33.3 ms frame", "Near miss", "about 12%") if w not in s8]
+    check("scene 8: three steps (two bars, the split bar, one NPU job); no mixed bar, train or journey line",
+          not gone8 and not need8 and raw["s8"].count("data-step='1'") == 1 and raw["s8"].count("data-step='2'") == 1,
+          (f"still there {gone8}; " if gone8 else "") + (f"missing {need8}" if need8 else "") or "ok")
+    s11 = secs.get("s11", "").strip()
+    check("scene 11: only 'Thank you', the names and the repo", s11 == S11_ONLY, s11[:120])
+    lost = [(s, w) for s, ws in NOTE_NUMBERS.items() for w in ws if w not in notes.get(s, "")]
+    check("what left scenes 8, 9, 11 is in the presenter notes (cumsum journey, mixed 118.2, top-1, next semester)", not lost,
+          f"missing {lost}" if lost else f"{sum(len(v) for v in NOTE_NUMBERS.values())} items")
     s10 = secs.get("s10", "")
     n_svg = page.split("id='s10'", 1)[1].split("</section>", 1)[0].count("<svg")
     check("scene 10: possibilities, clearly not built, drawn icons", "None of these applications is built yet" in s10 and n_svg >= 8,
