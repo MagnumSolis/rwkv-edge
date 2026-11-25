@@ -279,7 +279,9 @@ def make_handler(deck):
                         return self._send(200, (deck.clips_dir / name).read_bytes(), "image/jpeg")
                     return self._send(404, {"error": "no such poster"})
                 if path == "/api/runs":
-                    runs = [s for s in (deck.summary(d) for d in deck.run_dirs()) if s["mode"] == "live"]
+                    titles = {c["file"]: c.get("title") or c["subject"] for c in deck.clips()}
+                    runs = [dict(s, title=titles.get(s["clip_name"]))
+                            for s in (deck.summary(d) for d in deck.run_dirs()) if s["mode"] == "live"]
                     return self._send(200, {"runs": runs})
                 m = re.match(r"^/api/run/([^/]+)/data$", path)
                 if m:

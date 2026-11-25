@@ -643,8 +643,12 @@ async function loadRunList(box) {
   if (!SERVED) { box.innerHTML = '<h3>Saved runs</h3><p class="sm">Start deck_server.py to load saved runs.</p>'; return; }
   try {
     const j = await api('/api/runs');
-    box.innerHTML = '<h3>Load a saved run</h3>' + (j.runs.length ? j.runs.slice(0, 7).map(r =>
-      '<button data-run="' + esc(r.id) + '"><b>' + esc(r.clip_name) + '</b><b>' + r.agree + '/' + r.n + '</b><span>' + runWhen(r) + ', ' +
+    /* one run per clip: the newest runtime-timed one if there is one (runs arrive newest first), in clip order */
+    const best = {};
+    j.runs.forEach(r => { const b = best[r.clip_name]; if (!b || (b.method !== 'runtime' && r.method === 'runtime')) best[r.clip_name] = r; });
+    const runs = Object.values(best).sort((a, b) => a.clip_name.localeCompare(b.clip_name)).slice(0, 9);
+    box.innerHTML = '<h3>Load a saved run</h3>' + (runs.length ? runs.map(r =>
+      '<button data-run="' + esc(r.id) + '"><b>' + esc(r.title || r.clip_name.replace(/\.mp4$/, '').replace(/_/g, ' ')) + '</b><b>' + r.agree + '/' + r.n + '</b><span>' + runWhen(r) + ', ' +
       (r.method === 'wall' ? 'wall-clock, not timed' : f2(r.npu_mean_ms) + ' ms, runtime timer') + '</span><span>cos ' + f6(r.cos_min) + '</span></button>').join('')
       : '<p class="sm">No saved live runs.</p>');
     box.querySelectorAll('button').forEach(b => b.addEventListener('click', async e => {
