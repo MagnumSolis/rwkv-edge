@@ -113,8 +113,24 @@ def main(argv=None):
     ap.add_argument("--p-states", action="store_true")
     ap.add_argument("--sheet", default=None, help="contact sheet PNG of the shots at the first size")
     ap.add_argument("--wait-ms", type=int, default=1600, help="let the scene's build finish before the shot")
+    ap.add_argument("--pdf", default=None, help="write the whole deck as a PDF (print layout: one scene per page, "
+                                                "all build steps shown) and take no screenshots")
     a = ap.parse_args(argv)
     from playwright.sync_api import sync_playwright
+    if a.pdf:
+        url = a.deck if a.deck.startswith("http") else Path(a.deck).expanduser().resolve().as_uri()
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            pg = b.new_page(viewport={"width": 1920, "height": 1080})
+            pg.goto(url)
+            font_warning(pg.evaluate("window.DECK_FONT_OK"))
+            pg.wait_for_timeout(800)
+            pg.emulate_media(media="print", reduced_motion="reduce")
+            pg.pdf(path=a.pdf, width="1920px", height="1080px", print_background=True,
+                   margin={"top": "0", "right": "0", "bottom": "0", "left": "0"})
+            b.close()
+        print(f"[pdf] {a.pdf} ({Path(a.pdf).stat().st_size:,} B)")
+        return 0
     out = Path(a.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     served = a.deck.startswith("http")

@@ -445,7 +445,7 @@ function barsSVG(d, H) {
 const KEYROW = /^(push inputs|qnn-net-run|pull outputs)/;
 function replayHTML(d) {
   return d.adb.map((c, i) => '<div class="tl' + (KEYROW.test(c.what) ? ' key' : '') + '"><span class="n">' + String(i + 1).padStart(2, '0') +
-    '</span><span class="w" data-t="' + esc(c.what) + '"></span><span class="ms">' + (c.ms == null ? 'dry' : fms(c.ms) + ' ms') + '</span></div>').join('');
+    '</span><span class="w" data-t="' + esc(c.what) + '">' + esc(c.what) + '</span><span class="ms">' + (c.ms == null ? 'dry' : fms(c.ms) + ' ms') + '</span></div>').join('');
 }
 let typeT = [];
 function typeRows() {
