@@ -22,14 +22,14 @@ D6  deck_server.py --dry on a spare port: /api/clips and a poster; POST the labe
     the clip tile runs it and lands on scene 4 with the new run, a broken mp4 upload shows the error tail,
     and the page requests nothing outside the server.
 D7  file:// fallback: scene P says "Start deck_server.py for live runs".
-D8  story scenes (visible text, notes): scene order 1, 2, 3, P, 4-11, A1-A3; no placeholder, AI Hub, power or
-    commercial words; every report number on screen in a scene labelled 'report'; 'illustration' on 2, 3, 7;
-    scene 2 is the timelapse (no arcs, toggle or decay; quadratic vs linear); scene 8 has three steps and no mixed
-    bar or journey; scene 9 is three result blocks, no table, each number once; scene 11 is only thank you, names,
-    repo; what left those scenes is in their notes; scene 5 carries the old player's controls; the deleted
-    honest-notes points are Q&A in the notes of 6 and 9; talk plan about 9 min.
+D8  story scenes (visible text, notes): scene order 1, 2, 3, P, 4-10, A1-A3 (no latency scene); no placeholder,
+    AI Hub, power or commercial words; every report number on screen in a scene labelled 'report'; 'illustration'
+    on 2, 3, 7; scene 2 is the timelapse (no arcs, toggle or decay; quadratic vs linear); scene 8 (Results) is three
+    result blocks, no table, each number once; scene 10 is only thank you, names, repo; the latency story is Q&A in
+    the Results notes; scene 5 carries the old player's controls; the deleted honest-notes points are Q&A in the
+    notes of 6 and 8; talk plan 7 to 9 min.
 D4 also drives scenes 2 (slider scrub, r replay, the timelapse with motion on) and 5 with the mouse and keys and
-    checks the slide does not change, and '1 0' / '1 1'.
+    checks the slide does not change, and '1 0' (scene 10).
 Each check prints PASS/FAIL with numbers; exit 1 if any fails. Scratch: ~/rwkv-work/demo_out/gates_deck_<ts>/.
 """
 import argparse
@@ -170,9 +170,9 @@ def d4(sp, path, R):
         pg.keyboard.press("1"); pg.keyboard.press("0")  # noqa: E702
         h10 = pg.evaluate("location.hash")
         pg.wait_for_timeout(800)
-        pg.keyboard.press("1"); pg.keyboard.press("1")  # noqa: E702
+        pg.keyboard.press("1"); pg.keyboard.press("1")  # noqa: E702  there is no scene 11: '1 1' lands on scene 1
         h11 = pg.evaluate("location.hash")
-        check("keys: '1 0' jumps to #s10, '1 1' to #s11", (h10, h11) == ("#s10", "#s11"), f"{h10}, {h11}")
+        check("keys: '1 0' jumps to #s10 (Thank you); '1 1' stays on #s1", (h10, h11) == ("#s10", "#s1"), f"{h10}, {h11}")
         interact(pg, path)
         over = {}
         for sid, _, _ in SCENES:
@@ -401,19 +401,21 @@ def d6(sp, run):
         srv.wait(timeout=10)
 
 
-SCENE_ORDER = ["s1", "s2", "s3", "sP", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "sA1", "sA2", "sA3"]
-REPORT_NUMBERS = ["0.283", "0.063", "0.9968", "7.78", "52.4", "2,288", "64.5", "26.7", "118.2", "56.8",
+SCENE_ORDER = ["s1", "s2", "s3", "sP", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "sA1", "sA2", "sA3"]
+REPORT_NUMBERS = ["0.283", "0.063", "0.9968", "7.78", "52.4", "26.7", "118.2",
                   "0.999995", "33/50", "50/50", "85%", "about 7%"]
-# moved off the screens in P7: they must live on in the presenter notes of the named scene
-NOTE_NUMBERS = {"s8": ["521.0", "23,007", "118.2", "byte-identical to SNPE FP32 on 50/50"], "s9": ["33/50", "118.2"],
-                "s10": ["What's next?", "HOFAR"], "s11": ["HOFAR", "Q-shift", "25 ms"]}
-S11_ONLY = "Thank you Lakshit Tanwar and Aditya Pradhan github.com/MagnumSolis/rwkv-edge"
+# moved off the screens (P7, P8: the latency scene is gone): they live on in the presenter notes of the named scene
+NOTE_NUMBERS = {"s8": ["Did quantization make it faster?", "56.8", "64.5", "about 12% faster", "Q: Why?", "dispatch-bound",
+                       "about 48 of the 64.5 ms", "2,288", "How did you get to 26.7 ms?", "one QNN context binary", "fp16",
+                       "byte-identical to SNPE FP32 on 50/50", "23,007", "521.0", "33/50", "118.2", "(report)"],
+                "s9": ["What's next?", "HOFAR"], "s10": ["HOFAR", "Q-shift", "25 ms"]}
+S10_ONLY = "Thank you Lakshit Tanwar and Aditya Pradhan github.com/MagnumSolis/rwkv-edge"
 FORBIDDEN = ["0.994", "AI Hub", "4.76", "watt", "Coming in the next build", "placeholder", "TODO", "lorem",
              "startup", "start-up", "commercial", "product", "market", "customer", "monetis", "monetiz"]
-# moved from the deleted 'honest notes' scene into the Q&A of scenes 6 and 9
+# moved from the deleted 'honest notes' scene into the Q&A of scenes 6 (Verdict) and 8 (Results)
 NOTE_POINTS = {"laptop faster": "laptop CPU is faster", "ESRGAN NPU": "294 to 303 ms", "ESRGAN CPU": "about 1.2 s",
                "no power": "Power was not measured", "batch over USB": "over USB as one batch"}
-S9_ONCE = ["0.999995", "0.9968", "7.78", "52.4", "26.7", "85%", "about 7%"]
+RESULTS_ONCE =["0.999995", "0.9968", "7.78", "52.4", "26.7", "85%", "about 7%"]
 
 
 def visible(page):
@@ -427,7 +429,7 @@ def d8(page):
     print("D8 story scenes")
     secs = visible(page)
     order = [sid for sid, _, _ in SCENES]
-    check("scene list and order: 1, 2, 3, P, 4 to 11, A1 to A3", order == SCENE_ORDER and all(s in secs for s in order),
+    check("scene list and order: 1, 2, 3, P, 4 to 10, A1 to A3 (no latency scene)", order == SCENE_ORDER and all(s in secs for s in order),
           " ".join(order))
     notes = {k: v.replace("&#x27;", "'").replace("&#39;", "'").replace("&amp;", "&")
              for k, v in re.findall(r"<section class='scene' id='(\w+)'[^>]*data-notes='([^']*)'", page)}
@@ -440,7 +442,7 @@ def d8(page):
     no_illu = [sid for sid in ("s2", "s3", "s7") if "illustration" not in secs.get(sid, "").lower()]
     scan = "scan" in secs.get("s3", "") and "sweep: illustration" in secs.get("s3", "")
     check("'illustration' on scenes 2 (cost formulas), 3 (the scan sweep) and 7", not no_illu and scan, f"missing on {no_illu}" if no_illu else "")
-    raw = {sid: page.split(f"id='{sid}'", 1)[1].split("</section>", 1)[0] for sid in ("s2", "s8", "s9")}
+    raw = {sid: page.split(f"id='{sid}'", 1)[1].split("</section>", 1)[0] for sid in ("s2", "s8")}
     s2 = secs.get("s2", "")
     old2 = [w for w in ("Decay", "id='wkw'", "id='wksv'", "data-g=", "made up") if w in raw["s2"]]
     new2 = [w for w in ("id='txbox'", "id='txgrid'", "id='txsv'", "id='txq'", "id='txl'", "id='txN'", "id='txP'", "id='txS'",
@@ -449,28 +451,23 @@ def d8(page):
     words = "quadratic" in s2 and "linear" in s2 and "exponential" not in (s2 + notes.get("s2", "")).lower()
     check("scene 2: timelapse (image, grid, curves, counters, scrub slider); no arcs, toggle or decay; quadratic vs linear, never exponential",
           not old2 and not new2 and words, (f"old {old2}; " if old2 else "") + (f"missing {new2}" if new2 else "") or "ok")
-    s9 = secs.get("s9", "")
-    rt = [w for w in ("SNPE", "for context", "runtime comparison", "Speed profile:", "Top-1") if w in s9]
-    twice = [(n, s9.count(n)) for n in S9_ONCE if s9.count(n) != 1]
-    blocks = raw["s9"].count("class='rb'")
-    check("scene 9: three result blocks, no table, each number once, no runtime comparison, 'this run, live on the phone'",
-          "<table" not in raw["s9"] and blocks == 3 and not rt and not twice and "This run, live on the phone" in s9,
-          (f"found {rt}; " if rt else "") + (f"counts {twice}" if twice else f"{blocks} blocks, {len(S9_ONCE)} numbers once each"))
     s8 = secs.get("s8", "")
-    gone8 = [w for w in ("118.2", "521.0", "23,007", "journey", "Illustration", "mixed") if w in s8]
-    need8 = [w for w in ("Dispatch-bound, not compute-bound", "about 48 ms launching 2,288 ops, one at a time", "maths", "56.8", "64.5",
-                         "26.7", "25 ms target", "33.3 ms frame", "Near miss", "about 12%") if w not in s8]
-    check("scene 8: three steps (two bars, the split bar, one NPU job); no mixed bar, train or journey line",
-          not gone8 and not need8 and raw["s8"].count("data-step='1'") == 1 and raw["s8"].count("data-step='2'") == 1,
-          (f"still there {gone8}; " if gone8 else "") + (f"missing {need8}" if need8 else "") or "ok")
-    s11 = secs.get("s11", "").strip()
-    check("scene 11: only 'Thank you', the names and the repo", s11 == S11_ONLY, s11[:120])
+    rt = [w for w in ("SNPE", "for context", "runtime comparison", "Speed profile:", "Top-1", "Dispatch-bound", "launching") if w in s8]
+    twice = [(n, s8.count(n)) for n in RESULTS_ONCE if s8.count(n) != 1]
+    blocks = raw["s8"].count("class='rb'")
+    check("scene 8 (Results): three result blocks, no table, each number once, no runtime or latency story, 'this run, live on the phone'",
+          "<table" not in raw["s8"] and blocks == 3 and not rt and not twice and "This run, live on the phone" in s8,
+          (f"found {rt}; " if rt else "") + (f"counts {twice}" if twice else f"{blocks} blocks, {len(RESULTS_ONCE)} numbers once each"))
+    gone = [w for w in ("Quantizing didn't make it faster", "id='s8c'", "class='bar hat'", "Dispatch-bound, not compute-bound") if w in page]
+    check("the latency scene is gone from the deck", not gone, f"still there {gone}" if gone else "")
+    s10 = secs.get("s10", "").strip()
+    check("scene 10: only 'Thank you', the names and the repo", s10 == S10_ONLY, s10[:120])
     lost = [(s, w) for s, ws in NOTE_NUMBERS.items() for w in ws if w not in notes.get(s, "")]
-    check("what left scenes 8, 9, 11 is in the presenter notes (cumsum journey, mixed 118.2, top-1, next semester)", not lost,
+    check("the latency story is Q&A in the Results notes (report); next semester in the notes of 9 and 10", not lost,
           f"missing {lost}" if lost else f"{sum(len(v) for v in NOTE_NUMBERS.values())} items")
-    s10 = secs.get("s10", "")
-    n_svg = page.split("id='s10'", 1)[1].split("</section>", 1)[0].count("<svg")
-    check("scene 10: possibilities, clearly not built, drawn icons", "None of these applications is built yet" in s10 and n_svg >= 8,
+    s9 = secs.get("s9", "")
+    n_svg = page.split("id='s9'", 1)[1].split("</section>", 1)[0].count("<svg")
+    check("scene 9 (Impact): possibilities, clearly not built, drawn icons", "None of these applications is built yet" in s9 and n_svg >= 8,
           f"{n_svg} inline SVG icons")
     s5raw = page.split("id='s5'", 1)[1].split("</section>", 1)[0]
     feats = {"grid toggle": "id='w5tgrid'", "overlay toggle": "id='w5tovl'", "overlay layer": "id='w5ovl'", "Play button": "id='w5play'",
@@ -478,13 +475,13 @@ def d8(page):
              "banner": "id='w5match'", "timeline": "id='w5track'", "gauge": "id='w5lim'", "two maps": "id='w5mp'"}
     miss = [k for k, v in feats.items() if v not in s5raw]
     check("scene 5: the old player's features are present", not miss, f"{len(feats)} features" + (f"; missing {miss}" if miss else ""))
-    gone = [k for k, v in NOTE_POINTS.items() if not any(v in notes.get(s, "") for s in ("s6", "s9"))]
-    check("old honest-notes points live on as Q&A in the notes of scenes 6 and 9", not gone, f"missing {gone}" if gone else f"{len(NOTE_POINTS)} points")
+    gone = [k for k, v in NOTE_POINTS.items() if not any(v in notes.get(s, "") for s in ("s6", "s8"))]
+    check("old honest-notes points live on as Q&A in the notes of scenes 6 and 8", not gone, f"missing {gone}" if gone else f"{len(NOTE_POINTS)} points")
     timed = dict(re.findall(r"<section class='scene' id='(\w+)'[^>]*data-secs='(\d+)'", page))
     thin = [sid for sid, _, _ in SCENES if notes.get(sid, "").count("\n") < 1 or "Q:" not in notes.get(sid, "")]
     total = sum(int(v) for v in timed.values())
-    check("presenter notes on every scene: 2+ lines with a likely question; talk about 9 minutes",
-          not thin and len(timed) == len(SCENES) and 510 <= total <= 570,
+    check("presenter notes on every scene: 2+ lines with a likely question; talk 7 to 9 minutes",
+          not thin and len(timed) == len(SCENES) and 420 <= total <= 540,
           f"talk plan {total // 60}:{total % 60:02d} over {sum(1 for v in timed.values() if int(v))} timed scenes" + (f"; thin {thin}" if thin else ""))
 
 

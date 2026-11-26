@@ -21,7 +21,7 @@ Design rules (VIDEO_DEMO_DESIGN.md Part B and the P1/P2 briefs):
   server's stage events. Opened as a file: scene P says how to start the server; the rest works.
 - Report numbers come from video_page.REPORT, always labelled as report numbers.
 - Keys: right / space / PageDown next step or scene; left / PageUp back; Home first; 1-9 jump (1 then 0 or
-  1 within 0.7 s: scenes 10, 11); p presenter overlay; b blank; r replay; f full screen; L load a saved run
+  within 0.7 s: scene 10); p presenter overlay; b blank; r replay; f full screen; L load a saved run
   (served only). Scene 5: k play / pause, ',' '.' step. Buttons and sliders inside a scene (scenes 2 and 5)
   never move the slides.
 No external src / href, no CDN, no web fonts (Bahnschrift ships with Windows).
@@ -50,10 +50,9 @@ SCENES = [
     ("s6", "Verdict", "Three numbers first, then press right for the per-frame bars. Frame 0 is the warm-up and is excluded. "
      "If the runtime timer was unavailable, say so: wall-clock time includes model load and output writes, so it is not graded."),
     ("s7", "Precision", "WKV recurrence; why INT8 collapses; INT16 activations + INT8 weights. Report numbers."),
-    ("s8", "Latency: dispatch, not compute", "Quantized still slow; dispatch-bound; one QNN binary; the journey. Report numbers."),
-    ("s9", "Results", "Gates and the two profiles in one table, this run's three numbers, top-1."),
-    ("s10", "Impact", "Possibilities, not results: private, offline, real-time, small; possible uses."),
-    ("s11", "Thank you and next semester", "Thank you; the trajectory head; Q-shift fusion; questions."),
+    ("s8", "Results", "Three results, this run's three numbers; the latency story is Q&A in the notes."),
+    ("s9", "Impact", "Possibilities, not results: private, offline, real-time, small; possible uses."),
+    ("s10", "Thank you", "Thank you, the names and the repo."),
     ("sA1", "All measurements", "Every number of this run, for questions."),
     ("sA2", "Method", "How each number was made, with sources, and the video credits. Examiners ask how it was timed."),
     ("sA3", "Filmstrip", "Every frame of this run."),
@@ -330,7 +329,7 @@ function presenter() {
     '<div class="k">target ' + sc.dataset.secs + ' s; planned by the end of this scene ' + planned(idx) + '</div>' +
     '<div class="k">elapsed ' + Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0') +
     (maxStep(sc) ? ', step ' + step + ' of ' + maxStep(sc) : '') + '<br>next: ' + (nx ? esc(nx.dataset.title) : 'end') +
-    '<br>keys: right/space next, left back, 1-9 jump (1 0, 1 1 for 10, 11), b blank, r replay, f full screen, L saved runs' + (sc.id === 's5' ? ', k play, , . step' : '') +
+    '<br>keys: right/space next, left back, 1-9 jump (1 then 0 for 10), b blank, r replay, f full screen, L saved runs' + (sc.id === 's5' ? ', k play, , . step' : '') +
     (window.DECK_FONT_OK ? '' : '<br><b>Bahnschrift not found: layout uses a fallback font</b>') + '</div>';
 }
 setInterval(presenter, 1000);
@@ -343,7 +342,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); prev(); }
   else if (k === 'Home') go(0, 0);
   else if (k === 'End') go(scenes.length - 1, 0);
-  else if (/^[0-9]$/.test(k)) {   /* 1-9 jump; a second digit within 0.7 s makes 10, 11 */
+  else if (/^[0-9]$/.test(k)) {   /* 1-9 jump; '1' then '0' within 0.7 s makes 10 */
     const now = Date.now(), two = digit && now - digitT < 700 ? digit + k : '';
     let j = two ? scenes.findIndex(s => s.id === 's' + two) : -1;
     if (j < 0) j = scenes.findIndex(s => s.id === 's' + k);

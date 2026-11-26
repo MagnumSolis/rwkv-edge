@@ -19,7 +19,7 @@ It opens http://localhost:8765 in the Windows browser. Press `f` for full screen
 | Right, Space, PageDown | next build step, then next scene |
 | Left, PageUp | back |
 | 1 to 9, Home, End | jump to scene 1 to 9, first, last |
-| 1 then 0, 1 then 1 (quickly) | jump to scene 10 (Impact), 11 (Thank you) |
+| 1 then 0 (quickly) | jump to scene 10 (Thank you) |
 | p | presenter notes, timer, target time per scene |
 | b | blank screen |
 | r | replay the scene's build |

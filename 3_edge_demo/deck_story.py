@@ -1,9 +1,9 @@
-"""Story scenes of the presentation deck (2, 3, 7, 8, 9, 10, 11, A1, A3): HTML, CSS, JS and presenter notes.
+"""Story scenes of the presentation deck (2, 3, 7, 8 results, 9 impact, 10 thank you, A1, A3): HTML, CSS, JS and notes.
 
 deck_page.render_deck puts these into the same single offline file. Report numbers come from RP below
 (video_page.REPORT plus the VIDEO_DEMO_DESIGN.md A10 / docs/14 numbers it does not carry) and are always
 labelled "report" on screen. Anything drawn to explain rather than measured says "illustration" on screen.
-Run-specific parts (scenes 3, 9, A1, A3) are drawn by applyStory(d), which applyRun calls.
+Run-specific parts (scenes 3, 8, A1, A3) are drawn by applyStory(d), which applyRun calls.
 Scene 2 is an interactive illustration (attention vs Bi-WKV); its controls never move the slides.
 """
 import math
@@ -19,8 +19,8 @@ RP = dict(REPORT,
 
 # Target talk time per scene (seconds) and presenter notes: what to say, then likely questions with answers
 # (one "Q: ... A: ..." per line).
-SECS = {"s1": 30, "s2": 55, "s3": 45, "sP": 30, "s4": 30, "s5": 60, "s6": 50, "s7": 50, "s8": 60, "s9": 45,
-        "s10": 40, "s11": 30, "sA1": 0, "sA2": 0, "sA3": 0}
+SECS = {"s1": 30, "s2": 55, "s3": 45, "sP": 30, "s4": 30, "s5": 60, "s6": 50, "s7": 50, "s8": 50,
+        "s9": 40, "s10": 30, "sA1": 0, "sA2": 0, "sA3": 0}
 NOTES = {
     "s1": "We put Vision-RWKV on the Hexagon NPU of a OnePlus 15R and checked it frame by frame against the laptop.\n"
           "Colours: blue is the laptop reference, orange is the phone. The gold line is 33.3 ms, one frame at 30 fps.\n"
@@ -56,39 +56,33 @@ NOTES = {
     "s7": "The recurrence reuses its state at every step, so rounding error compounds along the scan. The band is an illustration.\n"
           "Press right for the measured numbers: naive INT8 collapsed; INT16 activations with INT8 weights reached 0.9968 at 7.78 MB.\n"
           "Q: Why not INT8 everywhere? A: Tiny decay factors and large exponentials cannot share 256 levels.",
-    "s8": "The problem: naive INT8 ran 56.8 ms against 64.5 ms for FP32 on SNPE: four times fewer bits, only about 12% faster. "
-          "(The mixed INT16/INT8 model was slower still: 118.2 ms.)\n"
-          "Press right, the finding: SNPE launches the 2,288 ops one at a time, about 21 microseconds each, so about 48 of the 64.5 ms is "
-          "launching, not maths. Dispatch-bound, not compute-bound: a checkout where each item is quick to scan but slow to hand over.\n"
-          "Press right, the fix: the split bar collapses into one block. One QNN binary runs the whole graph as one NPU job: 26.7 ms. "
-          "A near miss: about 7% over the 25 ms target, inside the gold 33.3 ms frame.\n"
-          "Q: How did you get from the original model to 64.5 ms? A: The cumsum rewrite: 23,007 ops became 2,288, bit-exact, and "
-          "521.0 ms became 64.5 ms (report). The full journey is 521.0 to 64.5 to 26.7 ms.\n"
-          "Q: What exactly is the QNN binary? A: The same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU); outputs "
-          "byte-identical to SNPE FP32 on 50/50 frames (report).\n"
-          "Q: Why did quantization not help speed? A: The time went to launches, not arithmetic; fewer bits do not reduce the number of launches.\n"
-          "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.\n"
-          "Q: Is it FP32 or fp16? A: Same FP32 graph; the QNN compiler runs it in fp16 on the NPU; outputs byte-identical to SNPE FP32 "
-          "on 50/50 frames (report).",
-    "s9": "Three results, left to right: accuracy passed (0.9968 at the lowest), memory beat its target (7.78 MB, 85% smaller), "
+    "s8": "Three results, left to right: accuracy passed (0.9968 at the lowest), memory beat its target (7.78 MB, 85% smaller), "
           "latency is a near miss (26.7 ms, about 7% over 25 ms). Then the quiet line: this run's three numbers, live on the phone.\n"
           "Two profiles behind these (report): the speed profile is the same FP32 graph, compiled to a QNN context binary (runs in fp16 on "
           "the NPU): 26.7 ms, 26.7 MB, cosine 0.999995. The memory profile is mixed INT16/INT8: 118.2 ms, 7.78 MB, cosine 0.9968.\n"
           "Q: How accurate is it as a classifier? A: Top-1 on the phone was 33/50 ImageNet frames correct, the same class as the laptop on "
           "50/50 (report, 50-frame benchmark).\n"
+          "Q: Did quantization make it faster? A: No. Naive INT8 ran 56.8 ms against 64.5 ms for FP32 on SNPE: four times fewer bits, only "
+          "about 12% faster (report). The mixed INT16/INT8 model was slower still, 118.2 ms (report).\n"
+          "Q: Why? A: It is dispatch-bound, not compute-bound: SNPE launches the 2,288 ops one at a time, about 21 microseconds each, so "
+          "about 48 of the 64.5 ms is launching, not maths (report). Like a checkout where each item is quick to scan but slow to hand over.\n"
+          "Q: How did you get to 26.7 ms? A: The same FP32 graph, compiled to one QNN context binary that runs in fp16 on the NPU as one job: "
+          "26.7 ms, outputs byte-identical to SNPE FP32 on 50/50 frames (report). Before that, the cumsum rewrite cut 23,007 ops to 2,288, "
+          "bit-exact, and 521.0 ms to 64.5 ms (report).\n"
+          "Q: Why not under 25 ms? A: About 900 Q-shift ops remain; fusing them is next semester's latency step.\n"
           "Q: Why two profiles? A: This QAIRT has no native 16-bit NPU path, so the small mixed model takes a slow route. The fast one is "
           "the same FP32 graph, compiled to a QNN context binary (runs in fp16 on the NPU).\n"
           "Q: Is the NPU ever faster than the laptop? A: On a heavy model, yes: Real-ESRGAN x4 (294 GMAC per frame) took 294 to 303 ms on the "
           "NPU against about 1.2 s on the laptop CPU, about 4 times faster (17 Nov 15R run, report).\n"
           "Q: How much power does it use? A: Power was not measured, so we make no energy claim.",
-    "s10": "These are possibilities, not results: none of these applications is built. What we measured is the backbone.\n"
+    "s9": "These are possibilities, not results: none of these applications is built. What we measured is the backbone.\n"
            "Private: frames never leave the phone. Offline: no network. Real-time: inside a 30 fps budget. Small: the 7.78 MB memory profile.\n"
            "The last tile is our own direction for next semester: checking on the phone whether a video is synthetic, from these feature maps.\n"
            "Q: Can it be small and real-time at once? A: Not yet: the 7.78 MB profile runs at 118.2 ms on this QAIRT. That needs native 16-bit support or fusion.\n"
            "Q: Has any of this been tried with users? A: No. We measured the backbone on the phone; the applications are directions.\n"
            "Q: What's next? A: A HOFAR-style trajectory head on these feature maps: it predicts how the features move over time, and a "
            "large prediction error flags motion that breaks physics. And fusing the remaining Q-shift ops to get under 25 ms.",
-    "s11": "Thank the examiners, then one line on what is next: a HOFAR-style trajectory head on these feature maps, which predicts how "
+    "s10": "Thank the examiners, then one line on what is next: a HOFAR-style trajectory head on these feature maps, which predicts how "
            "the features move over time so a large prediction error flags motion that breaks physics; and fusing the Q-shift ops to get "
            "under 25 ms. Then take questions.\n"
            "Appendix: A1 every measurement, A2 method and credits, A3 every frame.\n"
@@ -170,74 +164,45 @@ linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px)}
 #s7 .ms .pair{display:flex;gap:44px}
 #s7 .ms .sub{font-size:24px;color:var(--steel)}
 #s7 .ms .bad{color:#E8807F}
-/* scene 8 */
-#s8{--ms:19px}
-#s8 h2{margin-bottom:22px}
-#s8 .ax{font-size:24px;color:var(--steel);margin-bottom:16px}
-#s8 .bx{margin-bottom:46px}
-#s8 .br{display:grid;grid-template-columns:250px 1fr;align-items:center;margin-bottom:12px}
-#s8 .lb{font-size:26px;line-height:1.15}
-#s8 .trk{position:relative;display:flex;align-items:center;height:58px}
-#s8 .bar{display:block;flex:none;height:58px;background:var(--pho);overflow:hidden;white-space:nowrap}
-#s8 .bar em{display:block;font-style:normal;font-size:24px;font-weight:600;line-height:58px;padding:0 14px;overflow:hidden;text-overflow:ellipsis}
-#s8 .hat{background:repeating-linear-gradient(45deg,#3A4E78 0 6px,#5B6F96 6px 10px);color:#fff}
-#s8 .mth em{color:var(--navy)}
-#s8 .val{margin-left:16px;font-size:32px;font-weight:600;white-space:nowrap}
-#s8 .msg{font-size:28px;line-height:1.3;color:var(--steel)}
-#s8 .hd{font-size:40px;line-height:1.15;font-weight:600;color:var(--gold);margin:6px 0 4px}
-#s8 .hd2{font-size:32px;line-height:1.2;font-weight:600;margin-top:60px}
-#s8 .nm{color:var(--phot);font-weight:600}
-#s8c{display:flex;height:58px}
-#s8c .bar{transition:width .9s ease-in-out .35s}
-#s8c.joined .hat{width:0!important}
-#s8c.joined .mth{width:calc(26.7 * var(--ms))!important}
-#s8 .ref{position:absolute;top:-12px;bottom:-12px;width:0}
-#s8 .r25{left:calc(25 * var(--ms));border-left:3px dashed #fff}
-#s8 .r33{left:calc(33.3 * var(--ms));border-left:4px solid var(--gold)}
-#s8 .rl{position:absolute;top:72px;font-size:22px;white-space:nowrap}
-#s8 .r25l{right:calc(100% - 25 * var(--ms) + 10px)}
-#s8 .r33l{left:calc(33.3 * var(--ms) + 12px);color:var(--gold);font-weight:600}
-#s8 .v27{position:absolute;left:calc(33.3 * var(--ms) + 24px);margin:0;opacity:0;transition:opacity .4s ease-out 1.1s}
-#s8c.joined~.v27{opacity:1}
-/* scene 9 */
-#s9 h2{margin-bottom:80px}
-#s9 .res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:90px}
-#s9 .rb{border-top:4px solid var(--rule);padding-top:22px;min-width:0}
-#s9 .gt{display:flex;justify-content:space-between;align-items:center;font-size:36px;font-weight:600}
-#s9 .pill{white-space:nowrap}
-#s9 .big{margin:30px 0 18px;white-space:nowrap}
-#s9 .one{font-size:28px;line-height:1.3;color:#fff}
-#s9 .tg{font-size:25px;color:var(--steel);margin-top:10px}
-#s9 .run9{margin-top:110px;font-size:28px;color:var(--steel)}
-#s9 .run9 b{color:#fff;font-weight:600;white-space:nowrap}
-#s9 .run9 .pill{font-size:22px;margin-left:6px;vertical-align:2px}
-#s9 .src9{margin-top:14px}
-#s9 .run9 b.bad9{color:#E8807F}
+/* scene 8: results */
+#s8 h2{margin-bottom:80px}
+#s8 .res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:90px}
+#s8 .rb{border-top:4px solid var(--rule);padding-top:22px;min-width:0}
+#s8 .gt{display:flex;justify-content:space-between;align-items:center;font-size:36px;font-weight:600}
+#s8 .pill{white-space:nowrap}
+#s8 .big{margin:30px 0 18px;white-space:nowrap}
+#s8 .one{font-size:28px;line-height:1.3;color:#fff}
+#s8 .tg{font-size:25px;color:var(--steel);margin-top:10px}
+#s8 .run9{margin-top:110px;font-size:28px;color:var(--steel)}
+#s8 .run9 b{color:#fff;font-weight:600;white-space:nowrap}
+#s8 .run9 .pill{font-size:22px;margin-left:6px;vertical-align:2px}
+#s8 .src9{margin-top:14px}
+#s8 .run9 b.bad9{color:#E8807F}
 #sA1 .a1r{margin-top:34px;font-size:24px;line-height:1.45;color:var(--steel)}
 #sA1 .a1r b{color:#fff;font-weight:600}
-/* scene 10 */
-#s10 h2{margin-bottom:34px}
-#s10 .props{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-#s10 .prop{padding:0 34px;border-left:2px solid var(--rule)}
-#s10 .prop:first-child{padding-left:0;border-left:0}
-#s10 .prop svg{display:block;width:112px;height:112px;margin-bottom:12px}
-#s10 .prop b{display:block;font-size:40px;font-weight:600;line-height:1.1}
-#s10 .prop span{display:block;font-size:25px;line-height:1.3;color:var(--steel);margin-top:6px}
-#s10 .apps{margin-top:46px;display:grid;grid-template-columns:1fr 1fr;gap:20px 60px}
-#s10 .apps h3{grid-column:1/3;font-size:30px;font-weight:600;margin:0;color:var(--steel)}
-#s10 .app{display:grid;grid-template-columns:76px 1fr;gap:18px;align-items:center}
-#s10 .app svg{width:76px;height:76px;display:block}
-#s10 .app div{font-size:28px;line-height:1.25}
-#s10 .app div span{display:block;font-size:23px;color:var(--steel)}
-#s10 .app.ours div{color:var(--gold)}
-#s10 .notyet{margin-top:34px;font-size:28px;font-weight:600;border-left:6px solid var(--gold);padding-left:20px}
-#s10 .notyet span{font-weight:400;color:var(--steel)}
-/* scene 11 */
-#s11 .end{position:absolute;left:120px;right:120px;top:50%;transform:translateY(-50%);text-align:center}
-#s11 .thx{font-size:190px}
-#s11 .rule{display:block;width:140px;height:5px;background:var(--gold);margin:44px auto 40px;border-radius:3px}
-#s11 .who{font-size:46px;font-weight:600}
-#s11 .repo{font-size:34px;color:var(--steel);margin-top:16px}
+/* scene 9: impact */
+#s9 h2{margin-bottom:34px}
+#s9 .props{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#s9 .prop{padding:0 34px;border-left:2px solid var(--rule)}
+#s9 .prop:first-child{padding-left:0;border-left:0}
+#s9 .prop svg{display:block;width:112px;height:112px;margin-bottom:12px}
+#s9 .prop b{display:block;font-size:40px;font-weight:600;line-height:1.1}
+#s9 .prop span{display:block;font-size:25px;line-height:1.3;color:var(--steel);margin-top:6px}
+#s9 .apps{margin-top:46px;display:grid;grid-template-columns:1fr 1fr;gap:20px 60px}
+#s9 .apps h3{grid-column:1/3;font-size:30px;font-weight:600;margin:0;color:var(--steel)}
+#s9 .app{display:grid;grid-template-columns:76px 1fr;gap:18px;align-items:center}
+#s9 .app svg{width:76px;height:76px;display:block}
+#s9 .app div{font-size:28px;line-height:1.25}
+#s9 .app div span{display:block;font-size:23px;color:var(--steel)}
+#s9 .app.ours div{color:var(--gold)}
+#s9 .notyet{margin-top:34px;font-size:28px;font-weight:600;border-left:6px solid var(--gold);padding-left:20px}
+#s9 .notyet span{font-weight:400;color:var(--steel)}
+/* scene 10: thank you */
+#s10 .end{position:absolute;left:120px;right:120px;top:50%;transform:translateY(-50%);text-align:center}
+#s10 .thx{font-size:190px}
+#s10 .rule{display:block;width:140px;height:5px;background:var(--gold);margin:44px auto 40px;border-radius:3px}
+#s10 .who{font-size:46px;font-weight:600}
+#s10 .repo{font-size:34px;color:var(--steel);margin-top:16px}
 /* A1, A3 */
 #sA1 .kv{display:grid;grid-template-columns:1fr 1fr;gap:0 80px}
 #sA1 .kv div{display:grid;grid-template-columns:1fr auto;gap:20px;font-size:28px;padding:11px 0;border-bottom:1px solid var(--rule)}
@@ -251,7 +216,7 @@ linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px)}
 #sA3 .fr b{color:#fff;font-weight:600}
 #sA3 .fr.mis b{color:#E8807F}
 #sA3 .fr.warm img{outline:3px solid var(--steel)}
-@media print{#s3 .sweep{left:110px}#s8c .hat{width:0!important}#s8c .mth{width:calc(26.7 * var(--ms))!important}#s8 .v27{opacity:1!important}}
+@media print{#s3 .sweep{left:110px}}
 """
 
 JS = r"""
@@ -360,7 +325,6 @@ function guard(root) {
 $('txres').addEventListener('input', e => { txStop(); txSet(+e.target.value); });   /* manual scrub pauses the timelapse */
 guard($('s2'));
 txSet(1024);   /* final state until the scene is entered: print, reduced motion and the offline file show 1024 px */
-HOOK.s8 = {step(k) { $('s8c').classList.toggle('joined', k >= 2); }};
 """
 
 
@@ -453,12 +417,6 @@ def _svg_band():
     return "".join(g) + "</svg>"
 
 
-def _bar(ms, kind="", text=""):
-    """Scene 8: one HTML bar segment, its width in ms (CSS --ms px per ms). Text inside wraps nowhere and is clipped, so a
-    wide fallback font can never push it over the next segment."""
-    return f"<i class='bar {kind}' style='width:calc({float(ms):.1f} * var(--ms))'>{f'<em>{text}</em>' if text else ''}</i>"
-
-
 ICON = "fill='none' stroke='#C9D3E3' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'"
 GOLD = "fill='none' stroke='#C9A227' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'"
 
@@ -537,22 +495,7 @@ and grown along the whole scan. Decay factors e<sup>−w</sup> are small and e<s
 <div class='mid'>{rp['mixed_cos']}</div><div class='sub'>cosine; {rp['mixed_mb']} MB, {rp['mem_cut']} smaller than {rp['fp32_mb']} MB FP32</div>
 <p class='rlab' style='margin-top:30px'>All three: report numbers, device outputs ({rp['src_report']}).</p>
 </div></div>""",
-        "s8": f"""<h2>Quantizing didn't make it faster: the phone was busy launching ops, not computing</h2>
-<p class='ax'>ms per frame on the phone, cumsum graph (report)</p>
-<div class='bx'>
-<div class='br'><span class='lb'>FP32, SNPE</span><span class='trk'>{_bar(rp['lat_cumsum_snpe'])}<b class='val'>{rp['lat_cumsum_snpe']} ms</b></span></div>
-<div class='br'><span class='lb'>naive INT8, SNPE</span><span class='trk'>{_bar(rp['int8_ms'])}<b class='val'>{rp['int8_ms']} ms</b></span></div>
-<p class='msg'>4× fewer bits, only about {rp['int8_saved']} faster (report).</p></div>
-<div class='bx' data-step='1'>
-<div class='br'><span class='lb'>FP32, SNPE</span><span class='trk'>{_bar(rp['dispatch_ms'], 'hat', f"about {rp['dispatch_ms']} ms launching {rp['ops_cumsum']} ops, one at a time")}{_bar(float(rp['lat_cumsum_snpe']) - float(rp['dispatch_ms']), 'mth', 'maths')}<b class='val'>{rp['lat_cumsum_snpe']} ms</b></span></div>
-<p class='hd'>Dispatch-bound, not compute-bound.</p>
-<p class='msg'>Like a checkout where each item is quick to scan but slow to hand over (report: about {rp['dispatch_us']} µs per launch).</p></div>
-<div class='bx' data-step='2'>
-<div class='br'><span class='lb'>one QNN binary</span><span class='trk fix'><span id='s8c' class='col'>{_bar(rp['dispatch_ms'], 'hat')}{_bar(float(rp['lat_cumsum_snpe']) - float(rp['dispatch_ms']), 'mth')}</span>
-<i class='ref r25'></i><i class='ref r33'></i><span class='rl r25l'>25 ms target</span><span class='rl r33l'>33.3 ms frame</span><b class='val v27'>{rp['lat_qnn']} ms</b></span></div>
-<p class='hd2'>One QNN binary: the whole graph as one NPU job: {rp['lat_qnn']} ms.</p>
-<p class='msg nm'>Near miss, {rp['over']} over 25 ms (report).</p></div>""",
-        "s9": f"""<h2>Accuracy and memory met their targets; latency is a near miss</h2>
+        "s8": f"""<h2>Accuracy and memory met their targets; latency is a near miss</h2>
 <div class='res'>
 <div class='rb'><div class='gt'><span>Accuracy</span><span class='pill ok'>pass</span></div><div class='big'>{rp['mixed_cos']}</div>
 <p class='one'>lowest (mixed INT16/INT8); {rp['qnn_cos']} on the speed profile</p><p class='tg'>target: cosine ≥ {rp['target_cos']}</p></div>
@@ -564,7 +507,7 @@ and grown along the whole scan. Decay factors e<sup>−w</sup> are small and e<s
 <p class='run9'>This run, live on the phone: <b id='r9a'></b> frames agree; worst-frame cosine <b id='r9c'></b>; mean NPU time <b id='r9r'></b>
 <span id='k9r' class='pill'></span></p>
 <p class='rlab src9'>Report numbers, 50-frame benchmark (docs/14 section 2, docs/18).</p>""",
-        "s10": f"""<h2>Impact: what this could enable</h2>
+        "s9": f"""<h2>Impact: what this could enable</h2>
 <div class='props'>
 <div class='prop'>{ic['private']}<b>Private</b><span>Frames never leave the phone.</span></div>
 <div class='prop'>{ic['offline']}<b>Offline</b><span>Works with no network at all.</span></div>
@@ -578,7 +521,7 @@ and grown along the whole scan. Decay factors e<sup>−w</sup> are small and e<s
 <div class='app ours'>{ic['synth']}<div>Is this video synthetic?<span>checked on the phone from these feature maps: our next-semester direction</span></div></div>
 </div>
 <p class='notyet'>None of these applications is built yet. <span>What we measured is the backbone running on the phone.</span></p>""",
-        "s11": """<div class='end'><h1 class='thx'>Thank you</h1><i class='rule'></i>
+        "s10": """<div class='end'><h1 class='thx'>Thank you</h1><i class='rule'></i>
 <p class='who'>Lakshit Tanwar and Aditya Pradhan</p><p class='repo'>github.com/MagnumSolis/rwkv-edge</p></div>""",
         "sA1": f"""<h2>Every number of this run</h2><div id='a1kv' class='kv'></div>
 <div class='a1r'><b>From the report</b> (50-frame benchmark, docs/14 section 2, docs/18).
