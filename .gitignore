@@ -21,3 +21,8 @@ __pycache__/
 
 # Upstream model repo clone (local only)
 Vision-RWKV/
+
+# Video demo outputs (clips, tensors, pages): never commit
+*.mp4
+*.npy
+demo_out/
