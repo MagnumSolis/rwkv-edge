@@ -6,6 +6,33 @@ Aditya Pradhan, Lakshit Tanwar. Supervisor: Prof. Ritesh Vyas.
 We quantized Vision-RWKV-Tiny (arXiv:2403.02308) and ran it bare-metal on the Hexagon v81
 NPU of a OnePlus 15R (Snapdragon 8 Gen 5, SM8845), measured headless over ADB.
 
+**Poster:** [MLEE_Poster_Quantizing_Vision-RWKV_A3.pdf](poster/MLEE_Poster_Quantizing_Vision-RWKV_A3.pdf)
+
+## At a glance: two deployed models
+
+| | Speed profile | Memory profile |
+|---|---|---|
+| Runtime | QNN context binary | SNPE |
+| Precision | fp16 | INT8 weights, INT16 activations |
+| Latency (mean / p99) | **26.7** / 29.1 ms per frame | 118.2 / 150.5 ms per frame |
+| Model size | 26.7 MB | **7.78 MB** (−85% vs 52.4 MB FP32) |
+| Cosine vs FP32 | 0.999995 | 0.9968 |
+| Top-1 agrees with FP32 | 50/50 | 50/50 |
+
+Why two: quantized graphs crash on the QNN route with QAIRT 2.51 (pitfall 11), so speed and
+memory currently live in separate models. Latency is dispatch-bound, not compute-bound
+(about 21 µs per op; docs/14).
+
+![Latency vs size, every variant measured on the phone](figs/pareto.png)
+
+**Video demo** ([3_edge_demo/](3_edge_demo/), 25 Nov run): a 60-frame, 30 fps clip runs through
+the speed profile on the NPU in one `qnn-net-run` call next to a laptop FP32 reference.
+60/60 frames give the same top-1 label, feature cosine ≥ 0.9999975, NPU 28.96 ms mean
+(p95 30.11 ms) = 34.5 fps, 59/59 frames inside the 33.3 ms real-time budget.
+Design record: [3_edge_demo/VIDEO_DEMO_DESIGN.md](3_edge_demo/VIDEO_DEMO_DESIGN.md).
+
+## All measured results
+
 | Result (on the phone, 50 held-out ImageNet-val frames) | Value |
 |---|---|
 | Naive INT8 cosine vs FP32 | 0.283 (unrolled graph), 0.063 (cumsum graph): collapsed |
@@ -17,7 +44,7 @@ NPU of a OnePlus 15R (Snapdragon 8 Gen 5, SM8845), measured headless over ADB.
 
 Full table and findings: [docs/14-final-results.md](docs/14-final-results.md); the Nov 14 QNN
 runtime test: [docs/18-qnn-fp16-device-results.md](docs/18-qnn-fp16-device-results.md).
-Submission material: [poster/poster.tex](poster/poster.tex),
+Submission material: [poster PDF](poster/MLEE_Poster_Quantizing_Vision-RWKV_A3.pdf) ([source](poster/poster.tex)),
 [report/report-draft.md](report/report-draft.md), figures in [figs/](figs/).
 
 ## Repository map
@@ -26,6 +53,8 @@ Submission material: [poster/poster.tex](poster/poster.tex),
 |---|---|
 | `1_mlee_quantization/` | ONNX export (`export_onnx.py`), pure-torch and cumsum Bi-WKV (`bi_wkv_torch.py`, `bi_wkv_cumsum.py`), graph rewrites, SQNR profiling, synthetic toolchain gates |
 | `2_qnn_hardware_deployment/` | real-frame builder, golden-pipeline compile (`compile_and_deploy.sh`), QNN fp16 context binary (`compile_qnn_fp16.sh`) |
+| `3_edge_demo/` | phone demos: video demo (`run_video_demo.sh`, `video_demo.py`, `video_page.py`) and image demo (`run_phone_demo.sh`), with gates and runbooks |
+| `hello/` | first-light sandbox: a hand-built MatMul run bit-exact on the Hexagon v81 NPU (Oct 12) |
 | `scripts/` | phone demo + evaluation (`demo_device.sh`), scoring (`eval_outputs.py`, `latency_stats.py`), figures (`pareto_plot.py`, `method_figs.py`) |
 | `docs/` | engineering record 01-16 (submitted, frozen), 18 (QNN runtime test), 19 (handoff, Nov 14); start with 14, 12, 13 |
 | `poster/`, `report/`, `figs/` | MLEE submission material |
