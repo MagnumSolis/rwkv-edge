@@ -24,7 +24,7 @@ VARIANTS = [
     ("naive INT8", "unrolled", 476.9, 20.9, "0.283", True, None),
     ("mixed INT16+clip", "unrolled", 526.9, 25.7, "0.316", True, None),
     ("FP32", "cumsum", 64.5, 26.0, "0.999995", False, None),
-    ("FP32 on QNN", "cumsum", 26.7, 26.7, "0.999995", False, "speed-optimal"),
+    ("fp16 on QNN", "cumsum", 26.7, 26.7, "0.999995", False, "speed-optimal"),
     ("naive INT8", "cumsum", 56.8, 7.57, "0.063", True, None),
     ("mixed INT16/INT8", "cumsum", 118.2, 7.78, "0.9968", False, "memory-optimal"),
 ]
@@ -32,7 +32,7 @@ VARIANTS = [
 # Validated categorical pair (light surface): identity = graph formulation.
 GRAPH_COLOR = {"unrolled": "#eb6834", "cumsum": "#2a78d6"}
 # Secondary encoding = precision (never color alone).
-PREC_MARKER = {"FP32": "o", "FP32 on QNN": "D", "naive INT8": "X", "mixed INT16+clip": "s", "mixed INT16/INT8": "s"}
+PREC_MARKER = {"FP32": "o", "fp16 on QNN": "D", "naive INT8": "X", "mixed INT16+clip": "s", "mixed INT16/INT8": "s"}
 
 SURFACE = "#fcfcfb"
 INK = "#0b0b0b"
@@ -46,7 +46,7 @@ LABEL_POS = {
     ("naive INT8", "unrolled"): (-10, -2, "right"),
     ("mixed INT16+clip", "unrolled"): (-10, 30, "right"),
     ("FP32", "cumsum"): (12, 8, "left"),
-    ("FP32 on QNN", "cumsum"): (0, 30, "center"),
+    ("fp16 on QNN", "cumsum"): (0, 30, "center"),
     ("naive INT8", "cumsum"): (-12, -4, "right"),
     ("mixed INT16/INT8", "cumsum"): (12, -4, "left"),
 }
@@ -116,7 +116,7 @@ def main():
         Line2D([], [], ls="", marker="o", color=GRAPH_COLOR["cumsum"], ms=8, label="cumsum graph (2,288 ops)"),
         Line2D([], [], ls="", marker="o", color=GRAPH_COLOR["unrolled"], ms=8, label="unrolled graph (23,007 ops)"),
         Line2D([], [], ls="", marker="o", mfc=INK2, mec=INK2, ms=7, label="FP32 (SNPE)"),
-        Line2D([], [], ls="", marker="D", mfc=INK2, mec=INK2, ms=6, label="FP32, fp16 math (QNN)"),
+        Line2D([], [], ls="", marker="D", mfc=INK2, mec=INK2, ms=6, label="fp16 (QNN context binary)"),
         Line2D([], [], ls="", marker="s", mfc=INK2, mec=INK2, ms=7, label="mixed 16-bit act / INT8 wt"),
         Line2D([], [], ls="", marker="X", mfc="none", mec=INK2, ms=8, label="naive INT8"),
         Line2D([], [], ls="", marker="o", mfc="none", mec=INK2, ms=7, label="hollow = collapsed (cos < 0.98)"),
