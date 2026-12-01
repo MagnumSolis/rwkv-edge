@@ -154,10 +154,11 @@
 \column{0.5}
 
 \block{Summary}{
-  We quantized Vision-RWKV-Tiny and ran it on the Hexagon NPU of a OnePlus 15R. Naive INT8
-  collapses the recurrent state (cosine \MISS{0.283} and \MISS{0.063}); INT8 weights with 16-bit
-  activations restore \PASS{0.9968} at \textbf{7.78 MB (−85\%)}. A cumsum rewrite cut latency from
-  521.0 to 64.5 ms, and running the graph as one QNN context binary reached \textbf{26.7~ms}.
+  We deployed Vision-RWKV-Tiny on the Hexagon NPU of a OnePlus 15R as \textbf{two models}.
+  The \textbf{speed profile} runs the whole graph as one QNN fp16 context binary: \textbf{26.7~ms/frame},
+  \textbf{19.5×} faster than the 521~ms baseline, cosine \PASS{0.999995}. The \textbf{memory profile}
+  uses INT8 weights with 16-bit activations: \textbf{7.78 MB (−85\%)}, cosine \PASS{0.9968}, where naive
+  INT8 collapses the recurrent state (\MISS{0.283}, \MISS{0.063}).
 }
 
 \block{Introduction and Objectives}{
@@ -219,7 +220,7 @@
     \item \textbf{Restaurant view of latency:} the kitchen (HTP vector units) is fast and the waiter is
           slow. Each op is one trip at ≈21 µs; 2,288 trips ≈ 48 ms of the 64.5 ms.
     \item Cheaper ingredients do not shorten the walk: lower precision saved ≤ 12\%; 10× fewer ops gave 8.1×.
-    \item \textbf{Proof:} hand over the whole order at once (QNN): same bits, 62.7 → 26.7 ms.
+    \item \textbf{Proof:} hand over the whole order at once (one QNN context binary): same graph, 62.7 → 26.7 ms.
     \item \textbf{Limitation:} quantized is 1.8× slower than FP32 (no 16-bit HTP runtime flavor), so
           quantization delivers memory, not speed, on this SDK.
   \end{itemize}
@@ -230,62 +231,80 @@
 
 \block{Results}{
   \begin{center}
-  \begin{tabular}{llrrr}
+  {\large
+  \setlength{\tabcolsep}{14pt}
+  \begin{tabular}{lcc}
     \toprule
-    \textbf{Variant} & \textbf{Graph} & \textbf{Cosine} & \textbf{ms} & \textbf{MB} \\
+     & \textcolor{bitsblue}{\textbf{Speed profile}} & \textcolor{bitsnavy}{\textbf{Memory profile}} \\
     \midrule
-    FP32 (baseline)  & unrolled & 0.999993      & 521.0 & 52.4 \\
-    naive INT8       & unrolled & \MISS{0.283}  & 476.9 & 20.9 \\
-    mixed INT16+clip & unrolled & \MISS{0.316}* & 526.9 & 25.7 \\
-    FP32             & cumsum   & 0.999995      & \textbf{64.5} & 26.0 \\
-    naive INT8       & cumsum   & \MISS{0.063}  & 56.8  & 7.57 \\
-    \textbf{mixed INT16/INT8} & cumsum & \PASS{0.9968} & 118.2 & \textbf{7.78} \\
+    Runtime        & QNN context binary  & SNPE \\
+    Precision      & fp16                & INT8 weights, INT16 activations \\
+    Latency (mean / p99) & \textbf{26.7} / 29.1 ms & 118.2 / 150.5 ms \\
+    Model size     & 26.7 MB             & \textbf{7.78 MB (−85\%)} \\
+    Cosine vs FP32 & \PASS{0.999995}     & \PASS{0.9968} \\
+    Top-1 agrees with FP32 & 50/50       & 50/50 \\
+    \bottomrule
+  \end{tabular}}
+  \end{center}
+  \figcap{Two models shipped, one tuned for latency and one for size; both keep the FP32 top-1 class on all 50 frames.}
+  \vspace{4mm}
+  \begin{center}
+  \begin{tabular}{llrrrl}
+    \toprule
+    \textbf{Variant} & \textbf{Graph} & \textbf{Cosine} & \textbf{ms} & \textbf{MB} & \textbf{Shipped} \\
     \midrule
-    \textbf{FP32 on QNN}$^\dagger$   & cumsum   & 0.999995      & \textbf{26.7} & 26.7 \\
+    FP32 (baseline)  & unrolled & 0.999993      & 521.0 & 52.4 & \\
+    naive INT8       & unrolled & \MISS{0.283}  & 476.9 & 20.9 & \\
+    mixed INT16+clip & unrolled & \MISS{0.316}* & 526.9 & 25.7 & \\
+    FP32             & cumsum   & 0.999995      & 64.5 & 26.0 & \\
+    naive INT8       & cumsum   & \MISS{0.063}  & 56.8  & 7.57 & \\
+    \textbf{mixed INT16/INT8} & cumsum & \PASS{0.9968} & 118.2 & \textbf{7.78} & memory \\
+    \midrule
+    \textbf{fp16 on QNN}$^\dagger$   & cumsum   & 0.999995      & \textbf{26.7} & 26.7 & speed \\
     \bottomrule
   \end{tabular}
   \end{center}
-  \figcap{Table 1: All variants on the Hexagon v81 NPU, 50 frames each; ms = mean latency per frame. *Invalid (ran on the 8-bit
+  \figcap{Table 1: Every variant measured on the Hexagon v81 NPU, 50 frames each; ms = mean latency per frame. *Invalid (ran on the 8-bit
   path). $^\dagger$QNN context binary (fp16 math); others SNPE. Device top-1: 33/50 for FP32, mixed and QNN, same class as FP32 on 50/50.}
 
-  \figslot{\figdir cosine.png}{0.97\linewidth}{15cm}{cosine.png missing: run scripts/method\_figs.py}
+  \figslot{\figdir cosine.png}{0.97\linewidth}{8.5cm}{cosine.png missing: run scripts/method\_figs.py}
   \figcap{Figure 2: Precision allocation, not INT8 avoidance, keeps the recurrence intact.}
 
-  \figslot{\figdir pareto.png}{0.97\linewidth}{21cm}{pareto.png missing: run scripts/pareto\_plot.py}
-  \figcap{Figure 3: Two deployment points: FP32 cumsum on QNN is speed-optimal, mixed INT16/INT8 is memory-optimal.}
+  \figslot{\figdir pareto.png}{0.97\linewidth}{12cm}{pareto.png missing: run scripts/pareto\_plot.py}
+  \figcap{Figure 3: Two deployment points: the fp16 QNN binary is speed-optimal, mixed INT16/INT8 is memory-optimal.}
 }
 
 \block{Conclusion and Future Work}{
   \begin{itemize}
     \item Cosine \PASS{0.9968 (≥ 0.98)} and memory \PASS{−85\%} passed; latency \NEAR{26.7 ms} is a near miss (target 25 ms), cause measured.
     \item Precision allocation decides accuracy; op count and runtime dispatch decide latency.
+    \item Speed and memory live in two models today because quantized graphs crash on the QNN route; one model with both is the next milestone.
     \item \textbf{Future work:} fold the Q-shift (≈900 ops) into the scan to get below 25 ms; re-test 16-bit
-          runtime support on a newer QAIRT; a trajectory head trained with HOFAR's second-order supervision [9].
+          runtime support on a newer QAIRT; a trajectory head trained with HOFAR's second-order supervision [3].
   \end{itemize}
 }
 
-\block{Live Demo (OnePlus 15R, 17 Nov run)}{
+\block{Video Demo (OnePlus 15R, 25 Nov run)}{
+  Any video clip goes through the speed profile on the NPU in one \texttt{qnn-net-run} call, next to a laptop FP32 reference; an offline page shows each frame's label, cosine, NPU time and evidence map.
   \begin{itemize}
-    \item \textbf{Vision-RWKV:} 28.1 to 30.8 ms/frame on the NPU, cosine 0.999998 vs laptop FP32, same top-1 class.
-    \item \textbf{Real-ESRGAN ×4 (heavy model):} 294 to 303 ms on the NPU vs ≈1.2 s on a 16-thread laptop CPU (≈4×), PSNR 68.4 to 69.2 dB vs host.
+    \item \textbf{60/60} frames give the same top-1 as the laptop; feature cosine \PASS{≥ 0.9999975}.
+    \item NPU \textbf{28.96 ms} mean (p95 30.11 ms), \textbf{34.5 fps}: \PASS{59/59} frames inside the 33.3 ms real-time budget at 30 fps.
   \end{itemize}
 }
 
 \begin{subcolumns}
 \subcolumn{0.62}
 \block{References}{
-  {\small
+  {\footnotesize
   \begin{description}[leftmargin=2.2em, labelwidth=1.8em, labelsep=0.4em, itemsep=2pt]
     \item[{[1]}] Y. Duan \emph{et al.}, ``Vision-RWKV: Efficient and scalable visual perception with RWKV-like architectures,'' in \emph{Proc.\ ICLR}, 2025, arXiv:2403.02308.
     \item[{[2]}] C. Xu \emph{et al.}, ``RWKVQuant: Quantizing the RWKV family with proxy guided hybrid of scalar and vector quantization,'' arXiv:2505.03803, 2025.
-    \item[{[9]}] Y. Liang \emph{et al.}, ``HOFAR: High-order augmentation of flow autoregressive transformers,'' arXiv:2503.08032, 2025.
-  \end{description}
-  Numbering as in the report.}
+    \item[{[3]}] Y. Liang \emph{et al.}, ``HOFAR: High-order augmentation of flow autoregressive transformers,'' arXiv:2503.08032, 2025.
+  \end{description}}
 }
 \subcolumn{0.38}
-\block{Report and Code}{
-  {\small\raggedright Code and full results:\\ github.com/MagnumSolis/rwkv-edge\\
-  (private; access on request)\\[4mm]
+\block{Code}{
+  {\small\raggedright Code and full results:\\ github.com/MagnumSolis/rwkv-edge\\[4mm]
   Acknowledgements:\\ Prof.\ Ritesh Vyas\par}
 }
 \end{subcolumns}
